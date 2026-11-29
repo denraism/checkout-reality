@@ -11,6 +11,7 @@ import { categories, collections, needLabel } from "@/lib/data/catalog";
 import { formatIDR, formatIDRCompact, parseIDR } from "@/lib/finance/format";
 import { ProductCard } from "./product-card";
 import { CategoryRail } from "./category-tiles";
+import { BudgetBanner } from "./budget";
 import { Button, Container, cx, inputClass } from "./ui";
 
 type Sort = "rekomendasi" | "termurah" | "termahal" | "nama" | "gengsi";
@@ -128,6 +129,8 @@ export function Marketplace() {
             />
           </div>
         </div>
+
+        <BudgetBanner className="mt-8" />
 
         {/* Collections */}
         <div className="no-scrollbar -mx-4 mt-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">

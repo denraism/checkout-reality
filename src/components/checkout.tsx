@@ -5,24 +5,25 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Check, ChevronLeft, Info, TriangleAlert } from "lucide-react";
-import { useCart, useHydrated, useSim, type FinanceProfile } from "@/lib/store";
+import { Check, ChevronLeft, Info } from "lucide-react";
+import { useCart, useHydrated, useSim } from "@/lib/store";
+import { BudgetBanner, OpenBudgetButton } from "./budget";
 import { statementLines, toBasket } from "@/lib/copy";
 import { computeAll, methodMeta, methods, type SimSettings } from "@/lib/finance/scenarios";
 import type { Method, ScenarioResult } from "@/lib/finance/calc";
 import { formatIDR, formatIDRCompact, formatPct, monthLabel } from "@/lib/finance/format";
 import { Button, ButtonLink, Container, CountUp, Segmented, Slider, cx } from "./ui";
-import { MoneyInput } from "./money-input";
 import { Struk, StrukRow } from "./struk";
 import { EmptyBag } from "./illustrations";
 
-const presets: { id: string; label: string; profile: Omit<FinanceProfile, "preset"> }[] = [
-  { id: "mahasiswa", label: "Mahasiswa", profile: { income: 3_000_000, obligations: 1_500_000, budget: 500_000 } },
-  { id: "fresh-grad", label: "Fresh graduate", profile: { income: 6_000_000, obligations: 3_000_000, budget: 1_000_000 } },
-  { id: "pekerja", label: "Pekerja muda", profile: { income: 10_000_000, obligations: 5_500_000, budget: 2_000_000 } },
-];
+const stepNames = ["Cara bayar", "Tagihan"];
 
-const stepNames = ["Profil keuangan", "Cara bayar", "Tagihan"];
+/** Cash needs enough virtual money; a loan needs enough to cover its provision today. */
+function blockedReason(m: Method, r: ScenarioResult, balance: number): string {
+  if (m === "cash" && balance < r.principal) return `Saldo virtual kurang ${formatIDR(r.principal - balance)}. Bayar tunai tidak bisa.`;
+  if (r.paidToday > balance) return `Biaya hari ini ${formatIDR(r.paidToday)} lebih besar dari saldo virtualmu.`;
+  return "";
+}
 
 export function Checkout() {
   const ready = useHydrated();
@@ -37,17 +38,14 @@ export function Checkout() {
   return <CheckoutFlow />;
 }
 
-/** Mounted only after saved state is loaded, so the form can start from the saved profile. */
+/** Mounted only after saved state is loaded, so the virtual balance is the real saved one. */
 function CheckoutFlow() {
   const lines = useCart((s) => s.lines);
   const clearCart = useCart((s) => s.clear);
-  const { settings, method, setProfile, setSettings, setMethod, commit } = useSim();
+  const { settings, method, setSettings, setMethod, commit, wallet } = useSim();
+  const balance = wallet.balance;
   const router = useRouter();
   const [step, setStep] = useState(0);
-  const [draft, setDraft] = useState<FinanceProfile>(
-    () => useSim.getState().profile ?? { income: 0, obligations: 0, budget: 0, preset: "custom" },
-  );
-  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -69,20 +67,28 @@ function CheckoutFlow() {
     );
   }
 
-  const incomeError = draft.income <= 0 ? "Isi penghasilan bulanan dulu. Boleh angka perkiraan." : "";
-  const canNext = !incomeError;
+  const result = all[method];
+  const blocked = blockedReason(method, result, balance);
+  const canNext = !blocked;
 
   const confirm = () => {
+    if (blocked) return;
     const firstAdd = Math.min(...lines.map((l) => l.addedAt ?? Date.now()));
-    commit({
-      at: Date.now(),
-      lines,
-      total: basket.total,
-      method,
-      settings,
-      profile: draft,
-      browseMs: Math.max(0, Date.now() - firstAdd),
-    });
+    const futurePayments = result.schedule.filter((r) => r.month >= 1).reduce((a, r) => a + r.payment, 0);
+    commit(
+      {
+        at: Date.now(),
+        lines,
+        total: basket.total,
+        method,
+        settings,
+        budgetBefore: balance,
+        balanceAfter: Math.max(0, balance - result.paidToday),
+        browseMs: Math.max(0, Date.now() - firstAdd),
+      },
+      result.paidToday,
+      futurePayments,
+    );
     clearCart();
     router.push("/laporan");
   };
@@ -93,13 +99,8 @@ function CheckoutFlow() {
         <div>
           <p className="text-[13px] text-muted">
             Checkout simulasi · <span className="num">{basket.count}</span> barang ·{" "}
-            <span className="num text-ink">{formatIDR(basket.total)}</span>
-            {step > 0 ? (
-              <>
-                {" "}
-                · batas belanja <span className="num text-orange-deep">{formatIDR(draft.budget)}</span>
-              </>
-            ) : null}
+            <span className="num text-ink">{formatIDR(basket.total)}</span> · budget virtual{" "}
+            <span className="num text-orange-deep">{formatIDR(balance)}</span>
           </p>
           <h1 className="display-lg mt-2">{stepNames[step]}</h1>
         </div>
@@ -111,7 +112,6 @@ function CheckoutFlow() {
                 disabled={i > step && !canNext}
                 onClick={() => {
                   if (i > step && !canNext) return;
-                  if (step === 0) setProfile(draft);
                   setStep(i);
                 }}
                 aria-current={i === step ? "step" : undefined}
@@ -138,38 +138,25 @@ function CheckoutFlow() {
           className="mt-10"
         >
           {step === 0 ? (
-            <ProfileStep
-              draft={draft}
-              setDraft={setDraft}
-              total={basket.total}
-              incomeError={touched ? incomeError : ""}
-              onNext={() => {
-                setTouched(true);
-                if (!canNext) return;
-                setProfile(draft);
-                setStep(1);
-              }}
-            />
-          ) : step === 1 ? (
             <MethodStep
               total={basket.total}
-              profile={draft}
+              balance={balance}
               all={all}
               settings={settings}
               setSettings={setSettings}
               method={method}
               setMethod={setMethod}
-              onBack={() => setStep(0)}
-              onNext={() => setStep(2)}
+              blocked={blocked}
+              onNext={() => canNext && setStep(1)}
             />
           ) : (
             <Statement
               basketItems={basket.items}
               total={basket.total}
-              profile={draft}
-              result={all[method]}
+              balance={balance}
+              result={result}
               method={method}
-              onBack={() => setStep(1)}
+              onBack={() => setStep(0)}
               onConfirm={confirm}
             />
           )}
@@ -179,207 +166,29 @@ function CheckoutFlow() {
   );
 }
 
-// ───────────────────────────── Step 1: profile
-
-function MoneyQuestion({
-  id,
-  label,
-  question,
-  example,
-  placeholder,
-  value,
-  error,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  question: string;
-  example?: string;
-  placeholder: string;
-  value: number;
-  error?: string;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-[15px] font-semibold">
-        {label}
-      </label>
-      <p id={`${id}-q`} className="mt-0.5 text-[14px] text-muted">
-        {question}
-      </p>
-      <div className="mt-2.5">
-        <MoneyInput id={id} value={value} invalid={Boolean(error)} placeholder={placeholder} describedBy={`${id}-q`} onChange={onChange} />
-      </div>
-      {error ? (
-        <p className="mt-1.5 text-[12.5px] text-danger" role="alert">
-          {error}
-        </p>
-      ) : example ? (
-        <p className="mt-1.5 text-[12.5px] text-muted">{example}</p>
-      ) : null}
-    </div>
-  );
-}
-
-function ProfileStep({
-  draft,
-  setDraft,
-  total,
-  incomeError,
-  onNext,
-}: {
-  draft: FinanceProfile;
-  setDraft: (p: FinanceProfile) => void;
-  total: number;
-  incomeError: string;
-  onNext: () => void;
-}) {
-  const free = draft.income - draft.obligations;
-  const hasIncome = draft.income > 0;
-  const budgetTooHigh = hasIncome && draft.budget > Math.max(0, free);
-  const overLimit = total - draft.budget;
-  const set = (patch: Partial<FinanceProfile>) => setDraft({ ...draft, ...patch, preset: "custom" });
-
-  return (
-    <div className="grid gap-10 lg:grid-cols-12 lg:gap-x-12">
-      <div className="lg:col-span-6">
-        <p className="text-[15px] text-muted">Isi tiga angka ini. Boleh perkiraan. Semuanya hanya tersimpan di browsermu.</p>
-        <div className="mt-4 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Pakai contoh">
-          <span className="text-[13px] text-muted">Pakai contoh:</span>
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={draft.preset === p.id}
-              onClick={() => setDraft({ ...p.profile, preset: p.id })}
-              className={cx(
-                "h-8 rounded-full border px-3 text-[12.5px] font-semibold transition-colors",
-                draft.preset === p.id ? "border-ink bg-ink text-white" : "border-line-strong bg-surface hover:border-ink",
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-10 space-y-8">
-          <MoneyQuestion
-            id="income"
-            label="Penghasilan Bulanan"
-            question="Berapa total uang yang kamu terima setiap bulan?"
-            example="Contoh: gaji, uang saku, beasiswa, atau penghasilan freelance."
-            placeholder="Contoh: Rp3.000.000"
-            value={draft.income}
-            error={incomeError}
-            onChange={(v) => set({ income: v })}
-          />
-          <MoneyQuestion
-            id="obligations"
-            label="Pengeluaran dan Kewajiban Bulanan"
-            question="Berapa uang yang biasanya kamu keluarkan setiap bulan?"
-            example="Contoh: kos, makan, transportasi, internet, dan cicilan."
-            placeholder="Contoh: Rp1.500.000"
-            value={draft.obligations}
-            onChange={(v) => set({ obligations: v })}
-          />
-          <MoneyQuestion
-            id="budget"
-            label="Budget Belanja Tersedia"
-            question="Berapa uang yang aman kamu gunakan untuk belanja saat ini setelah kebutuhan penting diperhitungkan?"
-            placeholder="Contoh: Rp500.000"
-            value={draft.budget}
-            onChange={(v) => set({ budget: v })}
-          />
-        </div>
-
-      </div>
-
-      <aside className="lg:col-span-5 lg:col-start-8 lg:row-span-2" aria-live="polite">
-        <div className="lg:sticky lg:top-24">
-          <p className="text-[13px] font-semibold">Hasil hitungan</p>
-          {!hasIncome ? (
-            <p className="mt-3 text-[14px] text-muted">Isi penghasilan dulu. Hasilnya muncul di sini.</p>
-          ) : (
-            <dl className="mt-3 divide-y divide-line border-y border-line">
-              <div className="py-4">
-                <dt className="text-[13px] text-muted">Sisa uang bulanan</dt>
-                <dd className={cx("num mt-1 text-[1.7rem] font-medium tracking-[-0.03em]", free < 0 ? "text-danger" : "text-ink")}>
-                  {formatIDR(free)}
-                </dd>
-                <dd className="num text-[12.5px] text-muted">
-                  {formatIDR(draft.income)} − {formatIDR(draft.obligations)}
-                </dd>
-              </div>
-              <div className="py-4">
-                <dt className="text-[13px] text-muted">Batas simulasi belanja</dt>
-                <dd className="num mt-1 text-[1.7rem] font-medium tracking-[-0.03em] text-orange-deep">{formatIDR(draft.budget)}</dd>
-                <dd className="text-[12.5px] text-muted">Diambil dari budget belanja yang kamu isi.</dd>
-              </div>
-              <div className="py-4">
-                <dt className="text-[13px] text-muted">Keranjangmu</dt>
-                <dd className="num mt-1 text-[1.15rem] font-medium">{formatIDR(total)}</dd>
-                <dd className={cx("text-[12.5px]", overLimit > 0 ? "text-danger" : "text-success")}>
-                  {overLimit > 0 ? `${formatIDR(overLimit)} di atas batas belanja.` : "Masih di dalam batas belanja."}
-                </dd>
-              </div>
-            </dl>
-          )}
-          {hasIncome && free < 0 ? (
-            <Notice>Pengeluaranmu lebih besar dari penghasilan. Cek lagi angkanya.</Notice>
-          ) : budgetTooHigh ? (
-            <Notice>Budget belanja lebih besar dari sisa uang bulananmu ({formatIDR(Math.max(0, free))}). Cek lagi angkanya.</Notice>
-          ) : null}
-          <p className="mt-4 text-[12.5px] text-muted">Contoh angka di atas bukan patokan. Penghasilan berapa pun layak punya rencana.</p>
-        </div>
-      </aside>
-
-      <div className="flex flex-wrap gap-3 lg:col-span-6 lg:row-start-2">
-        <Button size="lg" onClick={onNext}>
-          Lanjut pilih cara bayar
-        </Button>
-        <ButtonLink href="/keranjang" variant="ghost" size="lg">
-          Kembali ke keranjang
-        </ButtonLink>
-      </div>
-    </div>
-  );
-}
-
-function Notice({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="mt-4 flex gap-2.5 rounded-[var(--radius-control)] bg-warning-soft px-3.5 py-3 text-[13.5px] text-[#8a5d17]" role="status">
-      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-      {children}
-    </p>
-  );
-}
-
-// ───────────────────────────── Step 2: method
+// ───────────────────────────── Step 1: method
 
 function MethodStep({
   total,
-  profile,
+  balance,
   all,
   settings,
   setSettings,
   method,
   setMethod,
-  onBack,
+  blocked,
   onNext,
 }: {
   total: number;
-  profile: FinanceProfile;
+  balance: number;
   all: Record<Method, ScenarioResult>;
   settings: SimSettings;
   setSettings: (s: SimSettings) => void;
   method: Method;
   setMethod: (m: Method) => void;
-  onBack: () => void;
+  blocked: string;
   onNext: () => void;
 }) {
-  const free = profile.income - profile.obligations;
   const chartData = methods.map((m) => ({
     name: methodMeta[m].short,
     pokok: all[m].principal,
@@ -388,6 +197,7 @@ function MethodStep({
   }));
   return (
     <div>
+      <BudgetBanner className="mb-8" />
       <div className="flex items-start gap-3 rounded-[var(--radius-panel)] bg-orange-soft px-4 py-3 text-[13.5px] text-ink/85">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-orange-deep" />
         <p>
@@ -399,22 +209,23 @@ function MethodStep({
         {methods.map((m) => {
           const r = all[m];
           const selected = method === m;
-          const firstDue = r.schedule.find((x) => x.month >= 1)?.payment ?? 0;
-          const strain = m === "cash" ? profile.budget - total : free - firstDue;
+          const reason = blockedReason(m, r, balance);
+          const monthlyPct = balance > 0 ? (r.monthly / balance) * 100 : null;
           return (
             <div
               key={m}
               className={cx(
                 "flex flex-col rounded-[var(--radius-panel)] border bg-surface p-5 transition-[border-color,box-shadow]",
-                selected ? "border-ink shadow-[0_0_0_1px_var(--color-ink)]" : "border-line",
+                selected ? (reason ? "border-danger shadow-[0_0_0_1px_var(--color-danger)]" : "border-ink shadow-[0_0_0_1px_var(--color-ink)]") : "border-line",
               )}
             >
               <button
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                aria-disabled={Boolean(reason) || undefined}
                 onClick={() => setMethod(m)}
-                className="flex items-start justify-between gap-3 text-left"
+                className={cx("flex items-start justify-between gap-3 text-left", reason && "opacity-60")}
               >
                 <span>
                   <span className="font-display block text-lg font-bold tracking-[-0.02em]">{methodMeta[m].label}</span>
@@ -442,19 +253,15 @@ function MethodStep({
               </dl>
 
               <div className="mt-5 border-t border-line pt-4">
-                {m === "cash" ? (
-                  <p className={cx("text-[12.5px]", strain < 0 ? "text-danger" : "text-success")}>
-                    {profile.budget <= 0
-                      ? "Batas belanjamu Rp0. Tunai berarti memakai uang dari pos lain."
-                      : strain < 0
-                        ? `${formatIDR(-strain)} di atas batas belanja.`
-                        : `Sisa batas belanja ${formatIDR(strain)}.`}
-                  </p>
+                {reason ? (
+                  <p className="text-[12.5px] text-danger">{reason}</p>
+                ) : m === "cash" ? (
+                  <p className="text-[12.5px] text-success">Sisa budget virtual setelah bayar: {formatIDR(balance - total)}.</p>
                 ) : (
-                  <p className={cx("text-[12.5px]", strain < 0 ? "text-danger" : "text-muted")}>
-                    {strain < 0
-                      ? `Tagihan pertama lebih besar ${formatIDR(-strain)} dari sisa uang bulananmu.`
-                      : `Sisa uang bulanan setelah tagihan pertama: ${formatIDR(strain)}.`}
+                  <p className={cx("text-[12.5px]", monthlyPct !== null && monthlyPct > 100 ? "text-danger" : "text-muted")}>
+                    {monthlyPct === null
+                      ? "Budget virtualmu Rp0."
+                      : `Tagihan per bulan = ${formatPct(monthlyPct, 0)} dari budget virtualmu.`}
                   </p>
                 )}
               </div>
@@ -608,13 +415,25 @@ function MethodStep({
             ) : (
               <p className="mt-1 text-[13px] text-success">Tanpa biaya tambahan</p>
             )}
+            {blocked ? (
+              <div className="mt-5 rounded-[var(--radius-control)] bg-danger-soft px-3.5 py-3 text-[13px] text-[#9b3a31]" role="status">
+                <p>{blocked}</p>
+                <p className="mt-1">Pilih cara bayar lain, hapus beberapa barang, atau atur budget.</p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <OpenBudgetButton className="h-9 px-3 text-[13px]">Atur Budget</OpenBudgetButton>
+                  <ButtonLink href="/keranjang" variant="ghost" size="sm">
+                    Ubah keranjang
+                  </ButtonLink>
+                </div>
+              </div>
+            ) : null}
             <div className="mt-6 flex flex-wrap gap-3">
-              <Button size="lg" onClick={onNext}>
+              <Button size="lg" onClick={onNext} disabled={Boolean(blocked)}>
                 Lihat tagihannya
               </Button>
-              <Button size="lg" variant="ghost" onClick={onBack}>
-                <ChevronLeft className="h-4 w-4" /> Profil
-              </Button>
+              <ButtonLink href="/keranjang" size="lg" variant="ghost">
+                <ChevronLeft className="h-4 w-4" /> Keranjang
+              </ButtonLink>
             </div>
           </div>
         </div>
@@ -655,12 +474,12 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
   );
 }
 
-// ───────────────────────────── Step 3: statement (bill generator)
+// ───────────────────────────── Step 2: statement (bill generator)
 
 function Statement({
   basketItems,
   total,
-  profile,
+  balance,
   result,
   method,
   onBack,
@@ -668,7 +487,7 @@ function Statement({
 }: {
   basketItems: ReturnType<typeof toBasket>["items"];
   total: number;
-  profile: FinanceProfile;
+  balance: number;
   result: ScenarioResult;
   method: Method;
   onBack: () => void;
@@ -758,7 +577,8 @@ function Statement({
           footer={
             <div className="space-y-1 text-[11.5px] text-muted">
               <p>Asumsi bunga dan biaya: pengaturan simulasi, bukan tarif penyedia nyata.</p>
-              <p>Penghasilan hipotetis: {formatIDR(profile.income)}/bulan.</p>
+              <p>Budget virtual sebelum: {formatIDR(balance)}. Setelah checkout: {formatIDR(Math.max(0, balance - result.paidToday))}.</p>
+              <p>Transaksi virtual. Tidak ada pembayaran sungguhan.</p>
             </div>
           }
         >

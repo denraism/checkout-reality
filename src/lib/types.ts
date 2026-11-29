@@ -78,8 +78,12 @@ export interface Product {
   need: NeedLevel;
 }
 
+/** The visitor's own label for an item: something they need, or something they want. */
+export type NeedTag = "butuh" | "pengen";
+
 export interface CartLine {
   productId: string;
   qty: number;
   addedAt: number;
+  tag?: NeedTag;
 }

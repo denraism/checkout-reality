@@ -18,7 +18,7 @@ const heroLines = [
   { id: "stanley-quencher-40oz", qty: 1, label: "Stanley Quencher 40oz" },
   { id: "kopi-kenangan-mantan", qty: 30, label: "Kopi Kenangan Mantan" },
 ];
-const START_BALANCE = 5_000_000;
+const START_BALANCE = 1_000_000;
 
 export function Hero() {
   const reduce = useReducedMotion();
@@ -66,11 +66,11 @@ export function Hero() {
             </span>
           </h1>
           <p className="mt-7 max-w-[30rem] text-[1.1rem] leading-relaxed text-ink/85">
-            Pilih barang impian, coba bayar tunai, cicilan, atau paylater, lalu lihat konsekuensinya. Tanpa uang sungguhan.
+            Langsung belanja dengan budget virtual Rp1.000.000. Coba bayar tunai, cicilan, atau paylater, lalu lihat konsekuensinya. Tanpa daftar, tanpa uang sungguhan.
           </p>
           <p className="mt-3 text-[15px] font-semibold text-orange-deep">Sebelum checkout, cek realita.</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <ButtonLink href="/daftar" variant="accent" size="lg" className="tracking-[0.02em]">
+            <ButtonLink href="/marketplace" variant="accent" size="lg" className="tracking-[0.02em]">
               MULAI SIMULASI
             </ButtonLink>
             <ButtonLink href="/marketplace" variant="outline" size="lg" className="tracking-[0.02em]">
@@ -80,7 +80,7 @@ export function Hero() {
 
           <div className="mt-12 max-w-md" aria-live="polite">
             <div className="flex items-baseline justify-between text-[12.5px]">
-              <span className="text-muted">Saldo simulasi</span>
+              <span className="text-muted">Budget simulasi</span>
               <span className={cx("num font-medium transition-colors", balance < 0 ? "text-danger" : "text-ink")}>
                 {formatIDR(balance)}
               </span>
@@ -95,7 +95,7 @@ export function Hero() {
             <p className="mt-2 text-[12.5px] text-muted">
               {done
                 ? `Minus ${formatIDRCompact(-balance)}. Tenang, ini simulasi. Angka tagihannya tetap nyata.`
-                : "Saldo Rp5 juta, lalu semua barang di struk itu dibeli."}
+                : "Budget virtual Rp1 juta, lalu semua barang di struk itu dibeli."}
             </p>
           </div>
         </div>

@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { useSyncExternalStore } from "react";
-import type { CartLine } from "@/lib/types";
+import type { CartLine, NeedTag } from "@/lib/types";
 import { getProduct } from "@/lib/data/products";
 import { defaultSettings, type SimSettings } from "@/lib/finance/scenarios";
 import type { Method } from "@/lib/finance/calc";
@@ -44,6 +44,7 @@ interface CartState {
   remove: (id: string) => void;
   clear: () => void;
   replaceAll: (lines: CartLine[]) => void;
+  setTag: (id: string, tag: NeedTag | undefined) => void;
 }
 
 export const MAX_QTY = 20;
@@ -73,6 +74,7 @@ export const useCart = create<CartState>()(
       remove: (id) => set((s) => ({ lines: s.lines.filter((l) => l.productId !== id) })),
       clear: () => set({ lines: [], lastAdded: null }),
       replaceAll: (lines) => set({ lines }),
+      setTag: (id, tag) => set((s) => ({ lines: s.lines.map((l) => (l.productId === id ? { ...l, tag } : l)) })),
     }),
     {
       name: "mtc-cart",
@@ -150,13 +152,20 @@ export async function hashPassword(username: string, password: string): Promise<
     .join("");
 }
 
-// ───────────────────────────── Simulation
+// ───────────────────────────── Simulation (virtual money only)
 
-export interface FinanceProfile {
-  income: number;
-  obligations: number;
+/** Every visitor starts with this much virtual money. No real income or spending is ever asked for. */
+export const DEFAULT_BUDGET = 1_000_000;
+export const BUDGET_MIN = 10_000;
+export const BUDGET_MAX = 1_000_000_000;
+
+export interface Wallet {
+  /** Virtual money left right now. Cash checkouts and money paid today reduce it. */
+  balance: number;
+  /** The amount the visitor last set with "Atur Budget". */
   budget: number;
-  preset: string;
+  /** Future virtual bills from installment, paylater and loan checkouts. */
+  debt: number;
 }
 
 export interface CheckoutSnapshot {
@@ -165,39 +174,106 @@ export interface CheckoutSnapshot {
   total: number;
   method: Method;
   settings: SimSettings;
-  profile: FinanceProfile;
+  /** Virtual balance before this checkout. */
+  budgetBefore: number;
+  /** Virtual balance right after this checkout (before = after when nothing is paid today). */
+  balanceAfter: number;
   /** ms between first add-to-cart and checkout, a rough impulse signal */
   browseMs: number;
 }
 
+const defaultWallet: Wallet = { balance: DEFAULT_BUDGET, budget: DEFAULT_BUDGET, debt: 0 };
+
 interface SimState {
-  profile: FinanceProfile | null;
   settings: SimSettings;
   method: Method;
   last: CheckoutSnapshot | null;
-  setProfile: (p: FinanceProfile) => void;
+  wallet: Wallet;
   setSettings: (s: SimSettings) => void;
   setMethod: (m: Method) => void;
-  commit: (snap: CheckoutSnapshot) => void;
+  setBudget: (amount: number) => void;
+  /** Records a finished checkout and moves the virtual money. */
+  commit: (snap: CheckoutSnapshot, paidToday: number, futurePayments: number) => void;
+  tagLastLine: (productId: string, tag: NeedTag | undefined) => void;
   resetSim: () => void;
 }
 
 export const useSim = create<SimState>()(
   persist(
     (set) => ({
-      profile: null,
       settings: defaultSettings,
       method: "installment",
       last: null,
-      setProfile: (profile) => set({ profile }),
+      wallet: defaultWallet,
       setSettings: (settings) => set({ settings }),
       setMethod: (method) => set({ method }),
-      commit: (last) => set({ last }),
-      resetSim: () => set({ last: null, settings: defaultSettings, method: "installment" }),
+      setBudget: (amount) =>
+        set((s) => {
+          const v = Math.round(Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, amount)));
+          return { wallet: { ...s.wallet, balance: v, budget: v } };
+        }),
+      commit: (last, paidToday, futurePayments) =>
+        set((s) => ({
+          last,
+          wallet: {
+            ...s.wallet,
+            balance: Math.max(0, s.wallet.balance - paidToday),
+            debt: s.wallet.debt + Math.max(0, futurePayments),
+          },
+        })),
+      tagLastLine: (productId, tag) =>
+        set((s) =>
+          s.last ? { last: { ...s.last, lines: s.last.lines.map((l) => (l.productId === productId ? { ...l, tag } : l)) } } : s,
+        ),
+      resetSim: () => set({ last: null, settings: defaultSettings, method: "installment", wallet: defaultWallet }),
     }),
-    { name: "mtc-sim", storage: safeStorage, skipHydration: true },
+    {
+      name: "mtc-sim",
+      version: 2,
+      storage: safeStorage,
+      skipHydration: true,
+      partialize: (s) => ({ settings: s.settings, method: s.method, last: s.last, wallet: s.wallet }),
+      // v1 stored a personal income profile. Drop it and any report built on it.
+      migrate: (persisted, version) => {
+        const old = (persisted ?? {}) as Partial<SimState> & { profile?: unknown };
+        if (version < 2) {
+          return { settings: old.settings ?? defaultSettings, method: old.method ?? "installment", last: null, wallet: defaultWallet };
+        }
+        return old as SimState;
+      },
+    },
   ),
 );
+
+/** Clears cart, report, virtual bills and budget. Accounts and identity cards are kept. */
+export function resetSimulation() {
+  useCart.getState().clear();
+  useSim.getState().resetSim();
+}
+
+// ───────────────────────────── Budget dialog (UI only, not persisted)
+
+export const useBudgetDialog = create<{ open: boolean; setOpen: (v: boolean) => void }>()((set) => ({
+  open: false,
+  setOpen: (open) => set({ open }),
+}));
+
+/** Live budget numbers: balance, cart total, and what is left if the cart were paid in cash. */
+export function useBudget() {
+  const ready = useHydrated();
+  const wallet = useSim((s) => s.wallet);
+  const lines = useCart((s) => s.lines);
+  const cartTotal = cartTotals(lines).total;
+  return {
+    ready,
+    balance: wallet.balance,
+    budget: wallet.budget,
+    debt: wallet.debt,
+    cartTotal,
+    remaining: wallet.balance - cartTotal,
+    over: cartTotal > wallet.balance,
+  };
+}
 
 // ───────────────────────────── Hydration
 

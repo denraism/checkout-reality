@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { LogOut, Menu, ShoppingBag, X } from "lucide-react";
-import { cartTotals, hydrateStores, useAccount, useCart, useHydrated, useSim } from "@/lib/store";
+import { cartTotals, hydrateStores, useAccount, useBudget, useCart, useHydrated, useSim } from "@/lib/store";
+import { BudgetDialog, BudgetPill } from "./budget";
 import { getProduct } from "@/lib/data/products";
 import { addedLine } from "@/lib/copy";
 import { formatIDR, formatIDRCompact } from "@/lib/finance/format";
@@ -39,7 +40,12 @@ export function Providers() {
   useEffect(() => {
     hydrateStores();
   }, []);
-  return <CartToast />;
+  return (
+    <>
+      <CartToast />
+      <BudgetDialog />
+    </>
+  );
 }
 
 function CartButton() {
@@ -55,7 +61,7 @@ function CartButton() {
       <ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.8} />
       <span className="num text-[13px]">{ready ? count : 0}</span>
       {ready && total > 0 ? (
-        <span className="num hidden border-l border-line pl-2 text-[12.5px] font-medium text-muted lg:inline">
+        <span className="num hidden whitespace-nowrap border-l border-line pl-2 text-[12.5px] font-medium text-muted xl:inline">
           {formatIDRCompact(total)}
         </span>
       ) : null}
@@ -93,7 +99,7 @@ function AccountArea({ onNavigate }: { onNavigate?: () => void }) {
         className="flex h-10 items-center gap-2 rounded-[var(--radius-control)] px-2 text-sm font-semibold hover:bg-plate"
       >
         <Avatar index={card?.avatar ?? 0} className="h-7 w-7" />
-        <span className="max-w-[9rem] truncate md:hidden lg:inline">{card?.nickname || session}</span>
+        <span className="max-w-[9rem] truncate md:hidden xl:inline">{card?.nickname || session}</span>
       </Link>
       <button
         type="button"
@@ -173,6 +179,7 @@ export function Header() {
           <div className="hidden md:block">
             <AccountArea />
           </div>
+          <BudgetPill />
           <CartButton />
           <button
             type="button"
@@ -226,6 +233,7 @@ function CartToast() {
     return () => clearTimeout(t);
   }, [lastAdded]);
   const product = shown ? getProduct(shown.id) : undefined;
+  const { remaining, over } = useBudget();
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4" aria-live="polite">
       <AnimatePresence>
@@ -240,7 +248,13 @@ function CartToast() {
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-semibold">{product.brand} {product.productName} masuk keranjang</p>
-              <p className="truncate text-[12px] text-white/60">{addedLine(product.productId, shown!.at)}</p>
+              {over ? (
+                <p className="truncate text-[12px] text-[#ffb4a8]">Melebihi budget simulasi {formatIDR(-remaining)}.</p>
+              ) : (
+                <p className="truncate text-[12px] text-white/60">
+                  Sisa budget {formatIDR(remaining)} · {addedLine(product.productId, shown!.at)}
+                </p>
+              )}
             </div>
             <Link href="/keranjang" className="shrink-0 rounded-[var(--radius-control)] bg-white px-3 py-2 text-[12.5px] font-semibold text-ink">
               Lihat keranjang
@@ -262,7 +276,8 @@ export function Footer() {
             Belanja boleh. Sadar finansial tetap nomor satu.
           </p>
           <p className="max-w-md text-[13px] leading-relaxed text-muted">
-            Simulasi edukasi keuangan. Bukan toko, bukan pinjaman, bukan nasihat keuangan. Semua data tersimpan di browsermu.
+            Simulasi edukasi keuangan dengan uang virtual. Semua transaksi tidak nyata, tanpa pembayaran sungguhan. Kami tidak
+            meminta data keuangan pribadi, rekening, kartu, atau NIK. Aktivitasmu hanya tersimpan di browsermu.
           </p>
         </div>
         <div>

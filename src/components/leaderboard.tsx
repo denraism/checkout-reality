@@ -13,7 +13,7 @@ interface Entry {
   handle: string;
   title: string;
   spend: number;
-  ratio: number; // spend ÷ monthly income
+  ratio: number; // spend ÷ virtual budget
   avatar: number;
   you?: boolean;
 }
@@ -47,15 +47,14 @@ export function Leaderboard() {
       basket,
       method: last.method,
       result,
-      budget: last.profile.budget,
-      income: last.profile.income,
+      budget: last.budgetBefore,
       browseMs: last.browseMs,
     });
     entries.push({
       handle: card?.nickname || session || "kamu",
       title: personalities[pid].name,
       spend: basket.total,
-      ratio: last.profile.income > 0 ? basket.total / last.profile.income : 0,
+      ratio: last.budgetBefore > 0 ? basket.total / last.budgetBefore : 0,
       avatar: card?.avatar ?? 5,
       you: true,
     });
@@ -102,7 +101,7 @@ export function Leaderboard() {
             </div>
             <span className="num text-right text-[14px]">{formatIDR(e.spend)}</span>
             <span className={cx("num hidden text-right text-[13px] sm:block", e.ratio > 1 ? "text-danger" : "text-success")}>
-              {e.ratio >= 1 ? `${e.ratio.toFixed(1).replace(".", ",")}× gaji` : `${formatPct(e.ratio * 100, 0)} gaji`}
+              {e.ratio >= 1 ? `${e.ratio.toFixed(1).replace(".", ",")}× budget` : `${formatPct(e.ratio * 100, 0)} budget`}
             </span>
           </li>
         ))}
@@ -117,7 +116,7 @@ export function Leaderboard() {
         </p>
       ) : null}
       <p className="mt-6 text-[12.5px] text-muted">
-        Kolom terakhir: total belanja dibagi penghasilan bulanan hipotetis. Tab “Paling waras” mengurutkan dari rasio terkecil.
+        Kolom terakhir: total belanja dibagi budget virtual saat checkout. Tab “Paling waras” mengurutkan dari rasio terkecil.
       </p>
     </Container>
   );

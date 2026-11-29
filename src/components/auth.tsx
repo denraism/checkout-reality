@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Check, Eye, EyeOff } from "lucide-react";
 import { hashPassword, useAccount, useHydrated } from "@/lib/store";
-import { Button, Container, cx, inputClass } from "./ui";
+import { Button, ButtonLink, Container, cx, inputClass } from "./ui";
 import { SultanCard, sultanTitles } from "./identity";
 import { FlowSteps } from "./flow-steps";
 
@@ -103,22 +103,11 @@ function FieldRow({ label, htmlFor, error, ok, hint, children }: { label: string
   );
 }
 
-export function useStartDemo() {
-  const register = useAccount((s) => s.register);
-  const router = useRouter();
-  return () => {
-    const username = `tamu.${Math.floor(1000 + Math.random() * 9000)}`;
-    register({ username, email: "", passHash: "", createdAt: Date.now() });
-    router.push("/kartu?baru=1");
-  };
-}
-
 export function RegisterForm() {
   const ready = useHydrated();
   const accounts = useAccount((s) => s.accounts);
   const register = useAccount((s) => s.register);
   const router = useRouter();
-  const startDemo = useStartDemo();
   const [form, setForm] = useState({ username: "", email: "", password: "" });
   const [touched, setTouched] = useState({ username: false, email: false, password: false });
   const [submitted, setSubmitted] = useState(false);
@@ -167,8 +156,8 @@ export function RegisterForm() {
     <Container className="grid gap-12 py-10 md:py-16 lg:grid-cols-12">
       <div className="lg:col-span-5">
         <FlowSteps current={0} />
-        <h1 className="display-lg mt-8">Daftar dulu, belanja kemudian.</h1>
-        <p className="mt-3 text-[1.02rem] text-muted">Cuma butuh satu menit. Akunnya hanya tersimpan di browsermu.</p>
+        <h1 className="display-lg mt-8">Identitas digital, kalau mau.</h1>
+        <p className="mt-3 text-[1.02rem] text-muted">Opsional. Marketplace bisa dipakai tanpa daftar. Akun hanya tersimpan di browsermu.</p>
 
         <form onSubmit={onSubmit} noValidate className="mt-9 space-y-6">
           <FieldRow label="Username" htmlFor="username" error={show("username")} ok={ok("username")} hint="Muncul di kartu identitas digitalmu.">
@@ -219,9 +208,9 @@ export function RegisterForm() {
           atau
           <span className="h-px flex-1 bg-line" />
         </div>
-        <Button variant="outline" size="lg" className="mt-6 w-full" onClick={startDemo}>
-          Coba dulu tanpa daftar
-        </Button>
+        <ButtonLink href="/marketplace" variant="outline" size="lg" className="mt-6 w-full">
+          Langsung ke marketplace
+        </ButtonLink>
         <p className="mt-5 text-center text-[14px] text-muted">
           Sudah punya akun?{" "}
           <Link href="/masuk" className="link-underline text-ink">
@@ -238,7 +227,7 @@ export function RegisterForm() {
           </div>
           <ul className="mt-8 space-y-2 text-[14px] text-muted">
             <li>Kartu identitas digital fiktif yang bisa kamu bagikan.</li>
-            <li>Tidak ada KTP, NIK, atau data bank yang diminta.</li>
+            <li>Tidak ada data keuangan, rekening, kartu, KTP, atau NIK yang diminta.</li>
             <li>Password disimpan sebagai hash di browsermu, bukan teks asli.</li>
           </ul>
         </div>
@@ -251,7 +240,6 @@ export function LoginForm() {
   const accounts = useAccount((s) => s.accounts);
   const login = useAccount((s) => s.login);
   const router = useRouter();
-  const startDemo = useStartDemo();
   const [form, setForm] = useState({ username: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -314,9 +302,9 @@ export function LoginForm() {
             {busy ? "Memeriksa…" : "Login"}
           </Button>
         </form>
-        <Button variant="outline" size="lg" className="mt-4 w-full" onClick={startDemo}>
-          Coba dulu tanpa daftar
-        </Button>
+        <ButtonLink href="/marketplace" variant="outline" size="lg" className="mt-4 w-full">
+          Langsung ke marketplace
+        </ButtonLink>
         <p className="mt-5 text-center text-[14px] text-muted">
           Belum punya akun?{" "}
           <Link href="/daftar" className="link-underline text-ink">

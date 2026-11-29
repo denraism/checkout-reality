@@ -17,19 +17,20 @@ import {
   YAxis,
 } from "recharts";
 import { Download, RotateCcw, Share2 } from "lucide-react";
-import { useAccount, useCart, useHydrated, useSim, type CheckoutSnapshot } from "@/lib/store";
+import { resetSimulation, useAccount, useCart, useHydrated, useSim, type CheckoutSnapshot } from "@/lib/store";
 import {
   basketStats,
   decidePersonality,
   personalities,
   recommendations,
   roast,
+  taggedSplit,
   toBasket,
   type Basket,
 } from "@/lib/copy";
 import { cheaperAlternative } from "@/lib/data/catalog";
 import { computeAll, methodMeta } from "@/lib/finance/scenarios";
-import { budgetTimeline, futureValueLumpSum, futureValueOfSavings, monthsToSave, type ScenarioResult } from "@/lib/finance/calc";
+import { futureValueLumpSum, futureValueOfSavings, monthsToSave, type ScenarioResult } from "@/lib/finance/calc";
 import { formatDate, formatIDR, formatIDRCompact, formatNumber, formatPct, monthLabel } from "@/lib/finance/format";
 import { downloadNodeAsPng, shareNodeAsPng } from "@/lib/download";
 import { Button, ButtonLink, Container, CountUp, Eyebrow, Segmented, Slider, cx } from "./ui";
@@ -77,15 +78,14 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
   const basket = useMemo(() => toBasket(snap.lines), [snap.lines]);
   const all = useMemo(() => computeAll(basket.total, snap.settings), [basket.total, snap.settings]);
   const result = all[snap.method];
-  const { income, obligations, budget } = snap.profile;
+  const budget = snap.budgetBefore;
   const stats = basketStats(basket);
-  const pid = decidePersonality({ basket, method: snap.method, result, budget, income, browseMs: snap.browseMs });
+  const pid = decidePersonality({ basket, method: snap.method, result, budget, browseMs: snap.browseMs });
   const persona = personalities[pid];
-  const roasts = roast({ basket, method: snap.method, result, income, budget });
-  const recs = recommendations({ basket, method: snap.method, result, income, obligations, budget });
-  const ratio = income > 0 ? basket.total / income : null;
-  const monthlyLoad = income > 0 ? (obligations + result.monthly) / income : null;
-  const budgetLeft = budget - result.paidToday;
+  const roasts = roast({ basket, method: snap.method, result, budget });
+  const recs = recommendations({ basket, method: snap.method, result, budget });
+  const usedPct = budget > 0 ? (basket.total / budget) * 100 : null;
+  const top = [...basket.items].sort((a, b) => b.product.price - a.product.price)[0];
 
   return (
     <>
@@ -113,7 +113,10 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
             {persona.verdict}
           </motion.p>
           <p className="mt-4 max-w-2xl text-[15px] text-muted">
-            {persona.detail} Bukan prestasi, bukan vonis. Angka bisa berubah mulai besok.
+            {persona.detail} Bukan prestasi, bukan vonis.
+          </p>
+          <p className="mt-3 text-[13px] text-muted">
+            Hasil simulasi dengan uang virtual. Ini bukan gambaran kondisi keuanganmu yang sebenarnya.
           </p>
           </div>
           <figure className="lg:col-span-4">
@@ -129,38 +132,31 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
 
       {/* Key numbers */}
       <section>
-        <Container className="grid grid-cols-2 gap-px border-b border-line bg-line md:grid-cols-3 xl:grid-cols-5">
+        <Container className="grid grid-cols-2 gap-px border-b border-line bg-line md:grid-cols-3 xl:grid-cols-6">
           <Metric label="Total belanja" value={<CountUp value={basket.total} />} />
           <Metric
-            label="Rasio terhadap penghasilan"
-            value={
-              ratio === null ? (
-                "–"
-              ) : (
-                <CountUp value={ratio * 100} format={(n) => (n >= 100 ? `${formatNumber(n / 100, 1)}×` : formatPct(n, 0))} />
-              )
-            }
-            note={ratio !== null && ratio >= 1 ? "kali penghasilan sebulan" : "dari penghasilan sebulan"}
-            tone={ratio !== null && ratio > 0.5 ? "danger" : undefined}
+            label="Budget yang terpakai"
+            value={usedPct === null ? "–" : <CountUp value={usedPct} format={(n) => formatPct(n, 0)} />}
+            note={`dari ${formatIDR(budget)} budget virtual`}
+            tone={usedPct !== null && usedPct > 100 ? "danger" : undefined}
           />
           <Metric
-            label="Sisa batas belanja"
-            value={<CountUp value={budgetLeft} />}
-            tone={budgetLeft < 0 ? "danger" : "success"}
-            note={budgetLeft < 0 ? "di bawah nol" : "masih aman"}
+            label="Sisa budget virtual"
+            value={<CountUp value={snap.balanceAfter} />}
+            note={snap.method === "cash" ? "setelah bayar tunai" : "belum termasuk tagihan nanti"}
+            tone={snap.balanceAfter > 0 ? "success" : "danger"}
           />
+          <Metric label="Jumlah barang" value={formatNumber(basket.count)} note={`${basket.items.length} jenis produk`} />
           <Metric
-            label="Tagihan bulanan baru"
-            value={snap.method === "cash" ? "Rp0" : <CountUp value={result.monthly} />}
-            note={monthlyLoad === null ? undefined : `cicilan + pengeluaran rutin = ${formatPct(monthlyLoad * 100, 0)} penghasilan`}
-            tone={monthlyLoad !== null && monthlyLoad > 1 ? "danger" : undefined}
+            label="Barang paling mahal"
+            value={top ? formatIDR(top.product.price) : "–"}
+            note={top ? `${top.product.brand} ${top.product.productName}` : undefined}
           />
           <Metric
             label="Total pembayaran"
             value={<CountUp value={result.totalRepayment} />}
-            note={result.extraCost > 0 ? `+${formatIDR(result.extraCost)} biaya` : "tanpa biaya tambahan"}
+            note={result.extraCost > 0 ? `+${formatIDR(result.extraCost)} bunga & biaya` : "tanpa biaya tambahan"}
             tone={result.extraCost > 0 ? "danger" : "success"}
-            className="col-span-2 md:col-span-1 xl:col-span-1"
           />
         </Container>
       </section>
@@ -170,15 +166,16 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
         <Container className="grid gap-10 lg:grid-cols-12">
           <div className="lg:col-span-4">
             <Eyebrow>Debt timeline</Eyebrow>
-            <h2 className="display-md mt-3">Bulan-bulan yang sudah punya pemilik.</h2>
+            <h2 className="display-md mt-3">{snap.method === "cash" ? "Lunas hari ini." : "Bulan-bulan yang sudah punya pemilik."}</h2>
             <p className="mt-4 text-[15px] leading-relaxed text-muted">
-              Abu-abu: pengeluaran rutinmu. Oranye: tagihan belanja ini. Garis putus-putus: penghasilan. Batang melewati garis
-              berarti bulan itu tekor.
+              {snap.method === "cash"
+                ? "Bayar tunai berarti tidak ada tagihan yang menunggu di bulan berikutnya."
+                : "Setiap batang adalah tagihan virtual dari belanja ini. Garis putus-putus adalah budget virtualmu sebagai pembanding."}
             </p>
-            <TimelineSummary result={result} income={income} obligations={obligations} />
+            <TimelineSummary result={result} budget={budget} />
           </div>
           <div className="lg:col-span-8">
-            <DebtTimeline result={result} income={income} obligations={obligations} at={snap.at} />
+            <BillTimeline result={result} budget={budget} at={snap.at} />
           </div>
         </Container>
       </section>
@@ -190,6 +187,7 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
             <Eyebrow>Needs vs wants</Eyebrow>
             <h2 className="display-md mt-3">Katanya butuh.</h2>
             <NeedsWants basket={basket} />
+            <p className="mt-6 text-[12.5px] text-muted">Evaluasi di halaman ini memakai tanda Butuh/Pengen darimu. Barang yang belum ditandai memakai kategori katalog.</p>
           </div>
           <div className="lg:col-span-7">
             <Eyebrow>Roast my spending</Eyebrow>
@@ -231,7 +229,7 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
       {/* What if */}
       <section className="border-y border-line bg-surface py-16 md:py-24">
         <Container>
-          <WhatIf total={basket.total} result={result} income={income} obligations={obligations} />
+          <WhatIf total={basket.total} result={result} budget={budget} />
         </Container>
       </section>
 
@@ -294,28 +292,21 @@ function Metric({
 
 // ───────────────────────────── Timeline
 
-function DebtTimeline({ result, income, obligations, at }: { result: ScenarioResult; income: number; obligations: number; at: number }) {
+function BillTimeline({ result, budget, at }: { result: ScenarioResult; budget: number; at: number }) {
   const start = new Date(at);
-  const points = budgetTimeline(income, obligations, result).slice(0, 37);
-  const data = points.map((p) => ({
-    label: p.month === 0 ? "Bulan ini" : monthLabel(start, p.month),
-    existing: p.existing,
-    baru: p.newDebt,
-    income,
+  const last = result.schedule.reduce((m, r) => Math.max(m, r.month), 0);
+  const length = Math.min(37, Math.max(last + 1, 6));
+  const data = Array.from({ length }, (_, month) => ({
+    label: month === 0 ? "Hari ini" : monthLabel(start, month),
+    tagihan: result.schedule.filter((r) => r.month === month).reduce((a, r) => a + r.payment, 0),
+    budget,
   }));
   return (
-    <div className="h-[340px] w-full">
+    <div className="h-[320px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="#EAE7E1" />
-          <XAxis
-            dataKey="label"
-            tick={{ fontSize: 11, fill: "#77736E" }}
-            axisLine={false}
-            tickLine={false}
-            interval="preserveStartEnd"
-            minTickGap={18}
-          />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#77736E" }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={18} />
           <YAxis
             tickFormatter={(v) => formatIDRCompact(v)}
             tick={{ fontSize: 11, fill: "#77736E", fontFamily: "var(--font-mono)" }}
@@ -326,92 +317,112 @@ function DebtTimeline({ result, income, obligations, at }: { result: ScenarioRes
           <Tooltip
             cursor={{ fill: "rgba(36,36,36,0.04)" }}
             contentStyle={{ borderRadius: 8, border: "1px solid #EAE7E1", fontSize: 12 }}
-            formatter={(v, n) => [
-              formatIDR(Number(v)),
-              n === "existing" ? "Pengeluaran rutin" : n === "baru" ? "Tagihan belanja ini" : "Penghasilan",
-            ]}
+            formatter={(v, n) => [formatIDR(Number(v)), n === "tagihan" ? "Tagihan virtual" : "Budget virtual"]}
           />
-          <Bar dataKey="existing" stackId="a" fill="#D9D5CD" isAnimationActive={false} />
-          <Bar dataKey="baru" stackId="a" fill="#F47745" radius={[3, 3, 0, 0]} />
-          <Line dataKey="income" stroke="#242424" strokeDasharray="5 4" dot={false} strokeWidth={1.5} isAnimationActive={false} />
+          <Bar dataKey="tagihan" fill="#F47745" radius={[3, 3, 0, 0]} />
+          <Line dataKey="budget" stroke="#242424" strokeDasharray="5 4" dot={false} strokeWidth={1.5} isAnimationActive={false} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
   );
 }
 
-function TimelineSummary({ result, income, obligations }: { result: ScenarioResult; income: number; obligations: number }) {
-  const points = budgetTimeline(income, obligations, result);
-  const deficit = points.filter((p) => p.month >= 1 && p.newDebt > 0 && p.free < 0).length;
-  const lastDue = result.schedule.reduce((m, r) => Math.max(m, r.month), 0);
+function TimelineSummary({ result, budget }: { result: ScenarioResult; budget: number }) {
+  const future = result.schedule.filter((r) => r.month >= 1);
+  const lastDue = future.reduce((m, r) => Math.max(m, r.month), 0);
+  const total = future.reduce((a, r) => a + r.payment, 0);
+  const overMonths = future.filter((r) => r.payment > budget).length;
   return (
     <dl className="mt-8 space-y-3 text-[14px]">
       <div className="flex justify-between gap-4 border-t border-line pt-3">
-        <dt className="text-muted">Bulan terakhir ada tagihan</dt>
-        <dd className="num">{lastDue === 0 ? "Lunas hari ini" : `${lastDue} bulan lagi`}</dd>
+        <dt className="text-muted">Tagihan nanti</dt>
+        <dd className={cx("num", total > 0 ? "text-danger" : "text-success")}>{formatIDR(total)}</dd>
       </div>
       <div className="flex justify-between gap-4 border-t border-line pt-3">
-        <dt className="text-muted">Bulan yang tekor</dt>
-        <dd className={cx("num", deficit > 0 ? "text-danger" : "text-success")}>{deficit} bulan</dd>
+        <dt className="text-muted">Bulan terakhir ada tagihan</dt>
+        <dd className="num">{lastDue === 0 ? "Tidak ada" : `${lastDue} bulan lagi`}</dd>
       </div>
+      {future.length ? (
+        <div className="flex justify-between gap-4 border-t border-line pt-3">
+          <dt className="text-muted">Tagihan lebih besar dari budget</dt>
+          <dd className={cx("num", overMonths > 0 ? "text-danger" : "text-success")}>{overMonths} bulan</dd>
+        </div>
+      ) : null}
     </dl>
   );
 }
 
-// ───────────────────────────── Needs vs wants
+// ───────────────────────────── Needs vs wants (the visitor's own labels)
 
 function NeedsWants({ basket }: { basket: Basket }) {
-  const s = basketStats(basket);
+  const tagLastLine = useSim((s) => s.tagLastLine);
+  const split = taggedSplit(basket);
   const data = [
-    { name: "Keinginan", value: s.wants, color: "#F47745" },
-    { name: "Tergantung", value: s.depends, color: "#D99B38" },
-    { name: "Kebutuhan", value: s.needs, color: "#4C9873" },
+    { name: "Pengen", value: split.pengen, color: "#F47745" },
+    { name: "Butuh", value: split.butuh, color: "#4C9873" },
+    { name: "Belum ditandai", value: split.untagged, color: "#D9D5CD" },
   ].filter((d) => d.value > 0);
   return (
     <div className="mt-6">
-      <div className="flex items-center gap-6">
-        <div className="h-[160px] w-[160px] shrink-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={data} dataKey="value" innerRadius={48} outerRadius={76} paddingAngle={2} stroke="none">
-                {data.map((d) => (
-                  <Cell key={d.name} fill={d.color} />
-                ))}
-              </Pie>
-              <Tooltip formatter={(v) => formatIDR(Number(v))} contentStyle={{ borderRadius: 8, border: "1px solid #EAE7E1", fontSize: 12 }} />
-            </PieChart>
-          </ResponsiveContainer>
+      {split.taggedCount === 0 ? (
+        <p className="text-[14.5px] text-muted">Tandai tiap barang: kamu butuh, atau cuma pengen? Grafiknya muncul setelah kamu menandai.</p>
+      ) : (
+        <div className="flex items-center gap-6">
+          <div className="h-[150px] w-[150px] shrink-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={data} dataKey="value" innerRadius={44} outerRadius={70} paddingAngle={2} stroke="none">
+                  {data.map((d) => (
+                    <Cell key={d.name} fill={d.color} />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(v) => formatIDR(Number(v))} contentStyle={{ borderRadius: 8, border: "1px solid #EAE7E1", fontSize: 12 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <ul className="space-y-2 text-[14px]">
+            {data.map((d) => (
+              <li key={d.name} className="flex items-center gap-2.5">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
+                <span className="w-28">{d.name}</span>
+                <span className="num text-muted">{formatPct((d.value / (basket.total || 1)) * 100, 0)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
-        <ul className="space-y-2 text-[14px]">
-          {data.map((d) => (
-            <li key={d.name} className="flex items-center gap-2.5">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
-              <span className="w-24">{d.name}</span>
-              <span className="num text-muted">{formatPct((d.value / (basket.total || 1)) * 100, 0)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className="mt-6 text-[14.5px] leading-relaxed text-muted">
-        <strong className="text-ink">Kebutuhan</strong>: tanpanya, hidup atau kuliahmu terganggu.{" "}
-        <strong className="text-ink">Keinginan</strong>: menyenangkan, tapi bisa ditunda.{" "}
-        <strong className="text-ink">Tergantung</strong>: butuh HP, belum tentu butuh yang paling mahal.
-      </p>
+      )}
+      <ul className="mt-6 divide-y divide-line border-y border-line">
+        {basket.items.map(({ product, tag }) => (
+          <li key={product.productId} className="flex items-center justify-between gap-3 py-2.5">
+            <span className="min-w-0 truncate text-[13.5px]">
+              {product.brand} {product.productName}
+            </span>
+            <Segmented
+              label={`Tandai ${product.productName}`}
+              value={tag ?? "none"}
+              onChange={(v) => tagLastLine(product.productId, v === "none" || v === tag ? undefined : v)}
+              options={[
+                { value: "butuh", label: "Butuh" },
+                { value: "pengen", label: "Pengen" },
+              ]}
+            />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 // ───────────────────────────── What if
 
-function WhatIf({ total, result, income, obligations }: { total: number; result: ScenarioResult; income: number; obligations: number }) {
+function WhatIf({ total, result, budget }: { total: number; result: ScenarioResult; budget: number }) {
   const [mode, setMode] = useState<"bulanan" | "sekaligus">(result.months > 0 ? "bulanan" : "sekaligus");
   const [rate, setRate] = useState(4);
   const [months, setMonths] = useState(result.months > 0 ? result.months : 12);
   const monthly = result.months > 0 ? result.monthly : Math.round(total / 12);
   const fv = mode === "bulanan" ? futureValueOfSavings(monthly, months, rate) : futureValueLumpSum(total, months, rate);
   const deposited = mode === "bulanan" ? monthly * months : total;
-  const free = Math.max(0, income - obligations);
-  const saveTo = monthsToSave(total, Math.round(free * 0.3));
+  const saveTo = monthsToSave(total, budget);
   return (
     <div className="grid gap-10 lg:grid-cols-12">
       <div className="lg:col-span-5">
@@ -452,12 +463,8 @@ function WhatIf({ total, result, income, obligations }: { total: number; result:
               <dd className="num text-danger">{formatIDR(result.extraCost)}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-muted">Kalau menabung 30% sisa uang bulananmu</dt>
-              <dd className="num">{Number.isFinite(saveTo) ? `${saveTo} bulan sampai bisa bayar tunai` : "Sisa uang bulananmu Rp0"}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted">Dana darurat 3× pengeluaran bulanan</dt>
-              <dd className="num">{formatIDR(obligations * 3)}</dd>
+              <dt className="text-muted">Kalau menabung sebesar budget virtualmu tiap bulan</dt>
+              <dd className="num">{Number.isFinite(saveTo) ? `${saveTo} bulan sampai bisa bayar tunai` : "Budget virtual Rp0"}</dd>
             </div>
           </dl>
         </div>
@@ -670,7 +677,7 @@ function PersonalityCard({
     <div>
       <Eyebrow>Financial personality card</Eyebrow>
       <h2 className="display-sm mt-2">Kartu untuk dibagikan</h2>
-      <p className="mt-2 text-[14px] text-muted">Tanpa angka penghasilan. Yang dibagikan cuma kepribadian belanjamu.</p>
+      <p className="mt-2 text-[14px] text-muted">Yang dibagikan cuma kepribadian belanja simulasimu.</p>
       <div className="mt-6 max-w-[420px]">
         <div ref={ref} className="bg-bg p-4">
           <div className="relative aspect-[4/5] overflow-hidden rounded-[18px] bg-ink p-7 text-white">
@@ -747,7 +754,6 @@ function PersonalityCard({
 
 function Outro() {
   const router = useRouter();
-  const resetSim = useSim((s) => s.resetSim);
   const replaceAll = useCart((s) => s.replaceAll);
   const last = useSim((s) => s.last);
   return (
@@ -775,11 +781,11 @@ function Outro() {
             size="lg"
             variant="ghost"
             onClick={() => {
-              resetSim();
+              resetSimulation();
               router.push("/marketplace");
             }}
           >
-            <RotateCcw className="h-4 w-4" /> Hapus laporan
+            <RotateCcw className="h-4 w-4" /> Reset simulasi
           </Button>
         </div>
       </Container>

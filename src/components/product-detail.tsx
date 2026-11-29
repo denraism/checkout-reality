@@ -10,7 +10,7 @@ import { COFFEE_REFERENCE } from "@/lib/data/products";
 import { installmentScenario } from "@/lib/finance/calc";
 import { defaultSettings } from "@/lib/finance/scenarios";
 import { formatIDR, formatNumber } from "@/lib/finance/format";
-import { MAX_QTY, useCart } from "@/lib/store";
+import { MAX_QTY, useBudget, useCart } from "@/lib/store";
 import { AddButton } from "./product-card";
 import { BadgeChip, Price, PriceReference, ProductImage, cx } from "./ui";
 
@@ -24,6 +24,8 @@ export function ProductDetail({ product }: { product: Product }) {
   const plan = installmentScenario({ principal: total, ...defaultSettings.installment });
   const cups = Math.floor(total / COFFEE_REFERENCE.price);
   const soldOut = product.availability === "out_of_stock";
+  const budget = useBudget();
+  const ready = budget.ready;
 
   return (
     <div className="grid gap-10 lg:grid-cols-12 lg:gap-14">
@@ -150,6 +152,12 @@ export function ProductDetail({ product }: { product: Product }) {
               <dt className="text-muted">Setara dengan</dt>
               <dd className="num text-right">
                 {formatNumber(cups)} gelas {COFFEE_REFERENCE.productName}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-muted">Sisa budget simulasi setelah ini</dt>
+              <dd className={cx("num text-right", ready && budget.remaining - total < 0 ? "text-danger" : "")}>
+                {ready ? formatIDR(budget.remaining - total) : "–"}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-4">

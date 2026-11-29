@@ -10,10 +10,10 @@ import { topics } from "@/lib/data/topics";
 import { formatIDR } from "@/lib/finance/format";
 
 const steps = [
-  { title: "Daftar", body: "Satu menit. Atau coba langsung tanpa akun." },
-  { title: "Buat identitas digital", body: "Kartu Calon Sultan untuk dipamerkan." },
-  { title: "Belanja", body: `${products.length} produk asli, harga referensi Indonesia.` },
-  { title: "Cek realita", body: "Pilih cara bayar, lihat tagihan dan laporanmu." },
+  { title: "Masuk marketplace", body: "Tanpa daftar. Budget virtual Rp1.000.000 langsung siap." },
+  { title: "Pilih barang", body: `${products.length} produk asli, harga referensi Indonesia.` },
+  { title: "Checkout simulasi", body: "Tunai, cicilan, paylater, atau pinjaman. Semua virtual." },
+  { title: "Cek realita", body: "Lihat tagihan dan laporan belanjamu." },
 ];
 
 export default function Home() {
@@ -111,9 +111,16 @@ export default function Home() {
             ))}
           </ol>
           <div className="mt-12">
-            <ButtonLink href="/daftar" variant="ink">
+            <ButtonLink href="/marketplace" variant="ink">
               Mulai sekarang
             </ButtonLink>
+            <p className="mt-3 text-[13px] text-muted">
+              Mau kartu identitas digital?{" "}
+              <Link href="/daftar" className="link-underline">
+                Buat di sini (opsional)
+              </Link>
+              .
+            </p>
           </div>
         </Container>
       </section>
@@ -153,7 +160,7 @@ export default function Home() {
           <p className="display-lg max-w-4xl">Keranjang penuh, saldo mulai berpikir.</p>
           <p className="mt-5 max-w-xl text-[1.05rem] text-muted">Coba belanja di sini dulu. Lihat konsekuensinya tanpa kehilangan satu rupiah pun.</p>
           <div className="mt-9 flex flex-wrap gap-3">
-            <ButtonLink href="/daftar" variant="accent" size="lg" className="tracking-[0.02em]">
+            <ButtonLink href="/marketplace" variant="accent" size="lg" className="tracking-[0.02em]">
               MULAI SIMULASI
             </ButtonLink>
             <ButtonLink href="/marketplace" variant="outline" size="lg" className="tracking-[0.02em]">

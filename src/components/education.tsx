@@ -372,13 +372,16 @@ export function BudgetWidget() {
     <Panel>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <label htmlFor="b-inc" className="text-[13px] font-semibold">
-            Uang masuk per bulan
-          </label>
+          <p className="text-[13px] font-semibold">Contoh uang masuk per bulan</p>
           <div className="mt-2">
-            <MoneyInput id="b-inc" value={income} onChange={setIncome} />
+            <Segmented
+              label="Contoh uang masuk"
+              value={income}
+              onChange={setIncome}
+              options={[1_000_000, 3_000_000, 5_000_000].map((v) => ({ value: v, label: formatIDR(v) }))}
+            />
           </div>
-          <p className="mt-2 text-[12.5px] text-muted">Uang saku, gaji part-time, freelance. Berapa pun jumlahnya.</p>
+          <p className="mt-2 text-[12.5px] text-muted">Angka contoh. Kamu tidak perlu memasukkan uang saku atau gajimu.</p>
         </div>
         <div className="space-y-4">
           <Slider id="b-needs" label="Kebutuhan" value={needs} min={0} max={100} step={5} display={`${needs}%`} onChange={setNeeds} />

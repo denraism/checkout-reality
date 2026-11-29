@@ -15,18 +15,22 @@ npm run build      # production build (103 prerendered pages)
 
 Stack: Next.js 16 (App Router, Cache Components), React 19, TypeScript, Tailwind CSS 4, Framer Motion, Recharts, Zustand (local persistence), Lucide icons, html-to-image (PNG export).
 
+## No personal data
+
+Nobody is asked for income, spending, debts, bank accounts, cards or ID numbers. Every visitor starts with a **virtual budget of Rp1.000.000**, changed any time with **Atur Budget** (Rp250.000, Rp500.000, Rp1.000.000, Rp2.500.000, Rp5.000.000, or a validated custom amount). The cart shows what is left in real time and warns when it goes over; a cash checkout is refused when the virtual balance is too low. Cash checkouts reduce the virtual balance; installment, paylater and loan checkouts add virtual bills. **Reset simulasi** clears cart, report, bills and budget. Registration is optional; everything is stored in the browser.
+
 ## The journey
 
 | Route | What happens |
 | --- | --- |
 | `/` | Landing: the self-printing struk hero, featured and trending products, how it works, the interactive "shopping trap", awareness topics |
-| `/daftar`, `/masuk` | Short sign-up (username, optional email, password with strength meter) or a no-signup demo mode. Accounts are local to the browser; passwords are stored only as a SHA-256 hash |
+| `/daftar`, `/masuk` | Optional. Short sign-up (username, optional email, password with strength meter) for the digital identity card. Accounts are local to the browser; passwords are stored only as a SHA-256 hash |
 | `/kartu` | "Verifikasi Calon Sultan" identity card: name, nickname, 8 illustrated avatars, 8 titles, member number, decorative QR, PNG download / share |
 | `/marketplace` | 88 products, search, category / brand / price / needs-vs-wants filters, sorting, three special collections |
 | `/produk/[id]` | Detail with price source label, availability, promo and range notes, and a "before you press that button" cost preview |
 | `/keranjang` | Persistent cart with quantity controls, contextual sarcasm and a receipt summary |
-| `/checkout` | Three steps: income, monthly spending and a shopping budget (with a live "hasil hitungan" panel and warnings), four payment scenarios side by side with adjustable assumptions, then the bill statement with a full payment schedule |
-| `/laporan` | Financial Reality report: personality profile, key ratios, debt timeline, needs vs wants, roast, recommendations, what-if savings calculator, regret tool, receipt generator, shareable personality card |
+| `/checkout` | Two steps: four payment scenarios side by side with adjustable assumptions (cash is blocked when the virtual budget is too low), then the bill statement with a full payment schedule |
+| `/laporan` | Financial Reality report built only from simulation activity: total, budget used, virtual balance left, item count, most expensive item, bill timeline, the visitor's own Butuh/Pengen tags, roast, recommendations, what-if, regret tool, receipt and shareable card |
 | `/edukasi` | Eight short topics, each with an interactive widget (72-hour quarantine, resetting flash-sale timer, paylater calculator, flat vs effective rate, OJK pinjol cap, 50/30/20 budget, latte factor) |
 | `/leaderboard` | Fictional "Paling boros" / "Paling waras" board with the visitor inserted |
 | `/metodologi` | Every product's price, price type, source link and dates |

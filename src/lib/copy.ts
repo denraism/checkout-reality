@@ -1,10 +1,10 @@
-import type { CartLine, Product } from "@/lib/types";
+import type { CartLine, NeedTag, Product } from "@/lib/types";
 import { getProduct, COFFEE_REFERENCE } from "@/lib/data/products";
 import type { Method, ScenarioResult } from "@/lib/finance/calc";
 import { formatIDR, formatNumber } from "@/lib/finance/format";
 
 export interface Basket {
-  items: { product: Product; qty: number; subtotal: number }[];
+  items: { product: Product; qty: number; subtotal: number; tag?: NeedTag }[];
   total: number;
   count: number;
 }
@@ -19,7 +19,7 @@ export function toBasket(lines: CartLine[]): Basket {
       const subtotal = product.price * l.qty;
       total += subtotal;
       count += l.qty;
-      return { product, qty: l.qty, subtotal };
+      return { product, qty: l.qty, subtotal, tag: l.tag };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
   return { items, total, count };
@@ -32,10 +32,11 @@ export function basketStats(b: Basket) {
   let depends = 0;
   let fomo = 0;
   let status = 0;
-  for (const { product, qty, subtotal } of b.items) {
+  for (const { product, qty, subtotal, tag } of b.items) {
     byCat.set(product.category, (byCat.get(product.category) ?? 0) + qty);
-    if (product.need === "keinginan") wants += subtotal;
-    else if (product.need === "kebutuhan") needs += subtotal;
+    // The visitor's own label wins; otherwise fall back to the catalog's classification.
+    if (tag === "pengen" || (!tag && product.need === "keinginan")) wants += subtotal;
+    else if (tag === "butuh" || (!tag && product.need === "kebutuhan")) needs += subtotal;
     else depends += subtotal;
     if (product.badges.includes("FOMO APPROVED")) fomo += qty;
     if (product.badges.includes("STATUS SYMBOL") || product.badges.includes("GENGSI LEVEL 99")) status += qty;
@@ -53,6 +54,20 @@ export function basketStats(b: Basket) {
     categories: byCat.size,
     count: (c: string) => byCat.get(c) ?? 0,
   };
+}
+
+/** Only what the visitor marked themselves, for the needs-vs-wants chart. */
+export function taggedSplit(b: Basket) {
+  let butuh = 0;
+  let pengen = 0;
+  let untagged = 0;
+  for (const it of b.items) {
+    if (it.tag === "butuh") butuh += it.subtotal;
+    else if (it.tag === "pengen") pengen += it.subtotal;
+    else untagged += it.subtotal;
+  }
+  const taggedCount = b.items.filter((i) => i.tag).length;
+  return { butuh, pengen, untagged, taggedCount, allTagged: taggedCount === b.items.length };
 }
 
 /** How many cups of the reference iced coffee an amount buys. */
@@ -137,7 +152,7 @@ export const personalities: Record<
   conscious: {
     name: "FINANCIALLY CONSCIOUS",
     verdict: "Kamu belanja seperlunya dan tidak membayar bunga untuk gaya hidup. Kami sedikit kecewa, tapi kamu menang.",
-    detail: "Belanjamu masih di dalam budget dan didominasi kebutuhan.",
+    detail: "Belanjamu masih di dalam budget simulasi dan didominasi kebutuhan.",
   },
 };
 
@@ -145,8 +160,8 @@ export function decidePersonality(args: {
   basket: Basket;
   method: Method;
   result: ScenarioResult;
+  /** Virtual budget at checkout. */
   budget: number;
-  income: number;
   browseMs: number;
 }): PersonalityId {
   const { basket, method, result, budget, browseMs } = args;
@@ -167,32 +182,25 @@ export function decidePersonality(args: {
 
 // ───────────────────────────── Roast
 
-export function roast(args: {
-  basket: Basket;
-  method: Method;
-  result: ScenarioResult;
-  income: number;
-  budget: number;
-}): string[] {
-  const { basket, method, result, income, budget } = args;
+export function roast(args: { basket: Basket; method: Method; result: ScenarioResult; budget: number }): string[] {
+  const { basket, method, result, budget } = args;
   const s = basketStats(basket);
   const out: string[] = [];
   const top = [...basket.items].sort((a, b) => b.subtotal - a.subtotal)[0];
 
-  if (income > 0 && basket.total > income) {
-    out.push(
-      `Belanjaan ini setara ${formatNumber(basket.total / income, 1)} kali penghasilan bulananmu. Ini bukan belanja bulanan, ini belanja tahunan.`,
-    );
-  }
   if (budget > 0 && basket.total > budget) {
-    out.push(`Budget-mu ${formatIDR(budget)}. Keranjangmu ${formatIDR(basket.total)}. Selisihnya bukan salah ketik.`);
+    out.push(
+      basket.total >= budget * 2
+        ? `Belanjaanmu ${formatNumber(basket.total / budget, 1)} kali budget simulasimu. Budget-nya pulang duluan.`
+        : `Budget simulasimu ${formatIDR(budget)}. Belanjaanmu ${formatIDR(basket.total)}. Selisihnya bukan salah ketik.`,
+    );
   }
   if (top && basket.items.length > 1) {
     const pct = Math.round((top.subtotal / basket.total) * 100);
     out.push(`${top.product.productName} sendirian menyumbang ${pct}% dari total. Satu barang, satu tanggung jawab besar.`);
   }
   if (s.count("sneakers") >= 2) out.push(`${s.count("sneakers")} pasang sneakers. Kakimu cuma dua, jadwal nongkrongmu yang banyak.`);
-  if (s.count("skincare") >= 3) out.push(`${s.count("skincare")} produk skincare. Wajahmu akan glowing, saldo akan merah merona.`);
+  if (s.count("skincare") >= 3) out.push(`${s.count("skincare")} produk skincare. Wajahmu glowing, saldo virtualmu memerah.`);
   if (s.status >= 2) out.push(`${s.status} barang berlabel gengsi. Status terkini: menunggu gajian.`);
   if (s.count("gaming") >= 2) out.push("Setup gaming lengkap. Satu-satunya yang belum level up: tabungan.");
   if (s.count("kamera") >= 1) out.push("Peralatan konten sudah siap. Sekarang tinggal cari kontennya.");
@@ -216,25 +224,22 @@ export function recommendations(args: {
   basket: Basket;
   method: Method;
   result: ScenarioResult;
-  income: number;
-  obligations: number;
   budget: number;
 }): { title: string; body: string }[] {
-  const { basket, method, result, income, obligations, budget } = args;
+  const { basket, method, result, budget } = args;
   const s = basketStats(basket);
   const recs: { title: string; body: string }[] = [];
-  const monthlyLoad = income > 0 ? (obligations + result.monthly) / income : 0;
 
-  if (method !== "cash" && income > 0 && monthlyLoad > 0.3) {
+  if (method !== "cash" && budget > 0 && result.monthly > budget) {
     recs.push({
-      title: "Total cicilanmu terlalu berat",
-      body: `Pengeluaran rutin ditambah cicilan baru memakan ${Math.round(monthlyLoad * 100)}% penghasilan. Patokan umum: total cicilan sebaiknya di bawah 30% penghasilan.`,
+      title: "Cicilannya lebih besar dari budget",
+      body: `Tagihan per bulan ${formatIDR(result.monthly)}, lebih besar dari seluruh budget simulasimu. Di dunia nyata, ini tanda barangnya belum terjangkau.`,
     });
   }
   if (budget > 0 && basket.total > budget) {
     recs.push({
       title: "Pisahkan keranjang",
-      body: "Beli yang kebutuhan dulu, sesuai budget. Sisanya simpan di wishlist dan lihat lagi 30 hari kemudian.",
+      body: "Beli yang dibutuhkan dulu, sesuai budget. Sisanya simpan di wishlist dan lihat lagi 30 hari kemudian.",
     });
   }
   if (s.wantsShare >= 0.5) {
@@ -257,8 +262,8 @@ export function recommendations(args: {
   }
   if (method !== "cash" && result.extraCost > 0) {
     recs.push({
-      title: "Tenor lebih pendek, biaya lebih kecil",
-      body: `Biaya tambahan di skenario ini ${formatIDR(result.extraCost)}. Menabung dulu lalu bayar tunai menghapus biaya itu sepenuhnya.`,
+      title: "Menabung dulu menghapus biayanya",
+      body: `Biaya tambahan di skenario ini ${formatIDR(result.extraCost)}. Kalau menabung dulu lalu bayar tunai, biaya itu nol.`,
     });
   }
   recs.push({

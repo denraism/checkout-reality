@@ -4,11 +4,11 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import { MAX_QTY, useCart, useHydrated, useSim } from "@/lib/store";
+import { MAX_QTY, useBudgetDialog, useCart, useHydrated, useSim } from "@/lib/store";
 import { cartMood, toBasket, cupsOf, basketStats } from "@/lib/copy";
 import { COFFEE_REFERENCE } from "@/lib/data/products";
 import { formatIDR, formatNumber } from "@/lib/finance/format";
-import { Button, ButtonLink, Container, ProductImage } from "./ui";
+import { Button, ButtonLink, Container, ProductImage, Segmented } from "./ui";
 import { Struk, StrukRow } from "./struk";
 import { EmptyBag } from "./illustrations";
 
@@ -19,7 +19,9 @@ export function CartView() {
   const remove = useCart((s) => s.remove);
   const clear = useCart((s) => s.clear);
   const [confirmClear, setConfirmClear] = useState(false);
-  const profile = useSim((s) => s.profile);
+  const setTag = useCart((s) => s.setTag);
+  const wallet = useSim((s) => s.wallet);
+  const openBudget = useBudgetDialog((s) => s.setOpen);
 
   if (!ready) {
     return (
@@ -31,6 +33,7 @@ export function CartView() {
   }
 
   const basket = toBasket(lines);
+  const over = basket.total > wallet.balance;
   const mood = cartMood(basket);
   const stats = basketStats(basket);
 
@@ -75,7 +78,7 @@ export function CartView() {
 
           <ul className="mt-10 divide-y divide-line border-y border-line">
             <AnimatePresence initial={false}>
-              {basket.items.map(({ product, qty, subtotal }) => (
+              {basket.items.map(({ product, qty, subtotal, tag }) => (
                 <motion.li
                   key={product.productId}
                   layout
@@ -97,6 +100,17 @@ export function CartView() {
                             {product.productName}
                           </Link>
                           <p className="text-[12.5px] text-muted">{product.variant}</p>
+                          <div className="mt-2">
+                            <Segmented
+                              label={`Tandai ${product.productName}`}
+                              value={tag ?? "none"}
+                              onChange={(v) => setTag(product.productId, v === "none" || v === tag ? undefined : v)}
+                              options={[
+                                { value: "butuh", label: "Butuh" },
+                                { value: "pengen", label: "Pengen" },
+                              ]}
+                            />
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -202,25 +216,28 @@ export function CartView() {
               <hr className="struk-rule my-4" />
               <StrukRow label="SUBTOTAL" value={formatIDR(basket.total)} strong />
               <StrukRow label="Ongkir" value="Rp0" tone="muted" sub="simulasi, tidak ada yang dikirim" />
-              {profile ? (
-                <>
-                  <hr className="struk-rule my-4" />
-                  <StrukRow label="Batas belanja" value={formatIDR(profile.budget)} />
-                  <StrukRow
-                    label={basket.total > profile.budget ? "Di atas batas" : "Sisa batas"}
-                    value={formatIDR(Math.abs(profile.budget - basket.total))}
-                    tone={basket.total > profile.budget ? "danger" : "success"}
-                  />
-                </>
-              ) : null}
+              <hr className="struk-rule my-4" />
+              <StrukRow label="Budget simulasi" value={formatIDR(wallet.balance)} />
+              <StrukRow
+                label={over ? "Melebihi budget" : "Sisa budget"}
+                value={formatIDR(Math.abs(wallet.balance - basket.total))}
+                tone={over ? "danger" : "success"}
+              />
             </Struk>
+            {over ? (
+              <div className="mt-6 rounded-[var(--radius-control)] bg-danger-soft px-4 py-3.5 text-[13.5px] text-[#9b3a31]" role="status">
+                <p className="font-semibold">Keranjangmu melebihi budget simulasi.</p>
+                <p className="mt-1">Bayar tunai tidak bisa. Hapus beberapa barang, atur budget, atau coba cicilan dan lihat konsekuensinya.</p>
+                <button type="button" onClick={() => openBudget(true)} className="mt-2 font-semibold underline underline-offset-2">
+                  Atur Budget
+                </button>
+              </div>
+            ) : null}
             <div className="mt-6 space-y-3">
               <ButtonLink href="/checkout" variant="accent" size="lg" className="w-full">
                 Lanjut ke checkout simulasi
               </ButtonLink>
-              <p className="text-center text-[12px] text-muted">
-                {profile ? "Tidak ada pembayaran sungguhan." : "Tidak ada pembayaran sungguhan. Batas belanjamu diisi di langkah berikutnya."}
-              </p>
+              <p className="text-center text-[12px] text-muted">Semua transaksi virtual. Tidak ada pembayaran sungguhan.</p>
             </div>
           </div>
         </aside>
