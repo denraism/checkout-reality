@@ -9,11 +9,11 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: {
-    default: "Checkout Reality — Belanja boleh. Sadar finansial tetap nomor satu.",
+    default: "Checkout Reality — Your Cart. Your Choice. Your Consequences.",
     template: "%s · Checkout Reality",
   },
   description:
-    "Simulator marketplace untuk anak muda Indonesia: belanja barang impian, coba cicilan dan paylater, lalu lihat konsekuensinya. Sebelum checkout, cek realita.",
+    "Platform edukasi literasi keuangan berbasis simulasi marketplace. Belanja dengan budget virtual, pilih bayar langsung, cicilan, atau paylater, lalu lihat konsekuensinya.",
 };
 
 export const viewport: Viewport = {

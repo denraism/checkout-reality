@@ -7,11 +7,11 @@ import { Minus, Plus } from "lucide-react";
 import type { Product } from "@/lib/types";
 import { availabilityLabel, categoryById, needLabel } from "@/lib/data/catalog";
 import { COFFEE_REFERENCE } from "@/lib/data/products";
-import { installmentScenario } from "@/lib/finance/calc";
-import { defaultSettings } from "@/lib/finance/scenarios";
 import { formatIDR, formatNumber } from "@/lib/finance/format";
 import { MAX_QTY, useBudget, useCart } from "@/lib/store";
 import { AddButton } from "./product-card";
+import { RealityNote } from "./reality-note";
+import { productInsights } from "@/lib/insights";
 import { BadgeChip, Price, PriceReference, ProductImage, cx } from "./ui";
 
 export function ProductDetail({ product }: { product: Product }) {
@@ -21,15 +21,14 @@ export function ProductDetail({ product }: { product: Product }) {
   const cat = categoryById.get(product.category)!;
   const avail = availabilityLabel[product.availability];
   const total = product.price * qty;
-  const plan = installmentScenario({ principal: total, ...defaultSettings.installment });
   const cups = Math.floor(total / COFFEE_REFERENCE.price);
   const soldOut = product.availability === "out_of_stock";
   const budget = useBudget();
   const ready = budget.ready;
 
   return (
-    <div className="grid gap-10 lg:grid-cols-12 lg:gap-14">
-      <div className="lg:col-span-7">
+    <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-14">
+      <div className="min-w-0 lg:col-span-7">
         <div className="lg:sticky lg:top-24">
           <ProductImage product={product} size="lg" priority className="aspect-square w-full rounded-[var(--radius-frame)]" />
           {!product.image ? (
@@ -44,7 +43,7 @@ export function ProductDetail({ product }: { product: Product }) {
         </div>
       </div>
 
-      <div className="lg:col-span-5">
+      <div className="min-w-0 lg:col-span-5">
         <nav className="text-[13px] text-muted" aria-label="Breadcrumb">
           <Link href="/marketplace" className="hover:text-ink">
             Marketplace
@@ -68,7 +67,7 @@ export function ProductDetail({ product }: { product: Product }) {
         </div>
 
         <div className="mt-8 border-t border-line pt-6">
-          <Price value={product.price} max={product.priceMax} className="text-[1.9rem] font-medium leading-none tracking-[-0.03em]" />
+          <Price value={product.price} max={product.priceMax} className="text-[1.9rem] font-medium leading-[1.1] tracking-[-0.03em]" />
           {product.priceMax ? (
             <p className="mt-2 text-[13px] text-muted">Harga berbeda antar-penjual. Simulasi memakai harga terendah.</p>
           ) : null}
@@ -145,34 +144,28 @@ export function ProductDetail({ product }: { product: Product }) {
           <p className="mt-3 text-[13px] text-muted">Stok habis di sumber, jadi tidak bisa masuk keranjang. Dompetmu selamat kali ini.</p>
         ) : null}
 
-        <div className="mt-10 rounded-[var(--radius-panel)] border border-line bg-surface p-5">
-          <p className="text-[13px] font-semibold">Sebelum kamu tekan tombol itu</p>
-          <dl className="mt-4 space-y-3 text-[14px]">
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-muted">Setara dengan</dt>
-              <dd className="num text-right">
-                {formatNumber(cups)} gelas {COFFEE_REFERENCE.productName}
-              </dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-muted">Sisa budget simulasi setelah ini</dt>
-              <dd className={cx("num text-right", ready && budget.remaining - total < 0 ? "text-danger" : "")}>
-                {ready ? formatIDR(budget.remaining - total) : "–"}
-              </dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-muted">Kalau dicicil 12 bulan</dt>
-              <dd className="num text-right">{formatIDR(plan.monthly)}/bulan</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-muted">Total yang akhirnya kamu bayar</dt>
-              <dd className="num text-right text-danger">{formatIDR(plan.totalRepayment)}</dd>
-            </div>
-          </dl>
-          <p className="mt-4 text-[12px] text-muted">
-            Asumsi simulasi: bunga flat 2% per bulan dan biaya admin 1%. Bukan tarif penyedia mana pun.
-          </p>
-        </div>
+        <RealityNote
+          id="cek-realita"
+          className="mt-10 scroll-mt-24"
+          scope={product.productId}
+          insights={productInsights(product, ready ? budget.remaining : undefined)}
+          facts={
+            <dl className="num flex flex-wrap gap-x-6 gap-y-1 text-[12.5px]">
+              <div className="flex gap-1.5">
+                <dt className="text-muted">Setara</dt>
+                <dd>
+                  {formatNumber(cups)} gelas {COFFEE_REFERENCE.productName}
+                </dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt className="text-muted">Sisa budget setelah ini</dt>
+                <dd className={cx(ready && budget.remaining - total < 0 ? "text-danger" : "")}>
+                  {ready ? formatIDR(budget.remaining - total) : "–"}
+                </dd>
+              </div>
+            </dl>
+          }
+        />
       </div>
     </div>
   );

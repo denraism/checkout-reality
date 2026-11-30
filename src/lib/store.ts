@@ -5,8 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { useSyncExternalStore } from "react";
 import type { CartLine, NeedTag } from "@/lib/types";
 import { getProduct } from "@/lib/data/products";
-import { defaultSettings, type SimSettings } from "@/lib/finance/scenarios";
-import type { Method } from "@/lib/finance/calc";
+import { defaultSettings, type PayMethod, type SimSettings } from "@/lib/finance/scenarios";
 
 /** localStorage can throw (private mode, blocked storage). Fall back to memory silently. */
 const memory = new Map<string, string>();
@@ -172,7 +171,7 @@ export interface CheckoutSnapshot {
   at: number;
   lines: CartLine[];
   total: number;
-  method: Method;
+  method: PayMethod;
   settings: SimSettings;
   /** Virtual balance before this checkout. */
   budgetBefore: number;
@@ -186,15 +185,18 @@ const defaultWallet: Wallet = { balance: DEFAULT_BUDGET, budget: DEFAULT_BUDGET,
 
 interface SimState {
   settings: SimSettings;
-  method: Method;
+  method: PayMethod;
   last: CheckoutSnapshot | null;
   wallet: Wallet;
   setSettings: (s: SimSettings) => void;
-  setMethod: (m: Method) => void;
+  setMethod: (m: PayMethod) => void;
   setBudget: (amount: number) => void;
   /** Records a finished checkout and moves the virtual money. */
   commit: (snap: CheckoutSnapshot, paidToday: number, futurePayments: number) => void;
   tagLastLine: (productId: string, tag: NeedTag | undefined) => void;
+  /** Answers to "Cek realita" questions, keyed "<productId|cart>::<insightId>". */
+  reflections: Record<string, (0 | 1 | null)[]>;
+  setReflection: (key: string, answers: (0 | 1 | null)[]) => void;
   resetSim: () => void;
 }
 
@@ -202,9 +204,11 @@ export const useSim = create<SimState>()(
   persist(
     (set) => ({
       settings: defaultSettings,
-      method: "installment",
+      method: "cash",
       last: null,
       wallet: defaultWallet,
+      reflections: {},
+      setReflection: (key, answers) => set((s) => ({ reflections: { ...s.reflections, [key]: answers } })),
       setSettings: (settings) => set({ settings }),
       setMethod: (method) => set({ method }),
       setBudget: (amount) =>
@@ -225,19 +229,24 @@ export const useSim = create<SimState>()(
         set((s) =>
           s.last ? { last: { ...s.last, lines: s.last.lines.map((l) => (l.productId === productId ? { ...l, tag } : l)) } } : s,
         ),
-      resetSim: () => set({ last: null, settings: defaultSettings, method: "installment", wallet: defaultWallet }),
+      resetSim: () => set({ last: null, settings: defaultSettings, method: "cash", wallet: defaultWallet, reflections: {} }),
     }),
     {
       name: "mtc-sim",
-      version: 2,
+      version: 3,
       storage: safeStorage,
       skipHydration: true,
-      partialize: (s) => ({ settings: s.settings, method: s.method, last: s.last, wallet: s.wallet }),
+      partialize: (s) => ({ settings: s.settings, method: s.method, last: s.last, wallet: s.wallet, reflections: s.reflections }),
       // v1 stored a personal income profile. Drop it and any report built on it.
       migrate: (persisted, version) => {
         const old = (persisted ?? {}) as Partial<SimState> & { profile?: unknown };
         if (version < 2) {
-          return { settings: old.settings ?? defaultSettings, method: old.method ?? "installment", last: null, wallet: defaultWallet };
+          return { settings: defaultSettings, method: "cash", last: null, wallet: defaultWallet, reflections: {} };
+        }
+        // v3 dropped the loan method and the free-form rate sliders: keep money, reset payment settings.
+        if (version < 3) {
+          const method = (old.method as string) === "loan" ? "installment" : (old.method ?? "cash");
+          return { ...old, settings: defaultSettings, method, last: null, reflections: old.reflections ?? {} } as SimState;
         }
         return old as SimState;
       },

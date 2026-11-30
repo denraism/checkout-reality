@@ -188,6 +188,7 @@ export function TopicArt({ id, className }: { id: string; className?: string }) 
         </svg>
       );
     case "bunga":
+    case "cicilan":
       return (
         <svg {...common} aria-label="Batang grafik yang terus naik, simbol bunga yang menumpuk">
           <rect width="160" height="110" rx="12" fill={SOFT} />

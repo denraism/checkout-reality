@@ -4,8 +4,7 @@ import Link from "next/link";
 import { motion, useReducedMotion, animate } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { getProduct } from "@/lib/data/products";
-import { paylaterScenario } from "@/lib/finance/calc";
-import { defaultSettings } from "@/lib/finance/scenarios";
+import { ASSUMPTIONS, paylaterFor } from "@/lib/finance/scenarios";
 import { formatIDR, formatIDRCompact } from "@/lib/finance/format";
 import { ButtonLink, cx } from "./ui";
 import { HeroShopper } from "./illustrations";
@@ -31,7 +30,7 @@ export function Hero() {
     [],
   );
   const total = lines.reduce((a, l) => a + l.amount, 0);
-  const paylater = useMemo(() => paylaterScenario({ principal: total, ...defaultSettings.paylater }), [total]);
+  const paylater = useMemo(() => paylaterFor(total), [total]);
   const [printed, setPrinted] = useState(reduce ? lines.length : 0);
   const [running, setRunning] = useState(reduce ? total : 0);
 
@@ -57,24 +56,29 @@ export function Hero() {
     <section className="relative overflow-hidden">
       <div className="mx-auto grid w-full max-w-[1280px] gap-10 px-4 pb-16 pt-10 sm:px-6 md:pt-16 lg:grid-cols-12 lg:gap-6 lg:px-10 lg:pb-24">
         <div className="lg:col-span-6 lg:pt-6">
-          <h1 className="display-xl text-[clamp(2.9rem,6.4vw,6.2rem)]" aria-label="Belanja boleh. Sadar finansial tetap nomor satu.">
+          <h1 className="display-xl text-[clamp(2.8rem,5.8vw,5.6rem)]" aria-label="Your Cart. Your Choice. Your Consequences.">
             <span aria-hidden className="block font-extralight tracking-[-0.06em]">
-              Belanja boleh.
+              Your Cart.
+            </span>
+            <span aria-hidden className="block font-medium tracking-[-0.05em]">
+              Your Choice.
             </span>
             <span aria-hidden className="block font-extrabold text-balance">
-              Sadar finansial tetap nomor satu.
+              Your Consequences.
             </span>
           </h1>
-          <p className="mt-7 max-w-[30rem] text-[1.1rem] leading-relaxed text-ink/85">
-            Langsung belanja dengan budget virtual Rp1.000.000. Coba bayar tunai, cicilan, atau paylater, lalu lihat konsekuensinya. Tanpa daftar, tanpa uang sungguhan.
+          <p className="mt-7 text-[1.2rem] font-semibold tracking-[-0.01em] text-ink">
+            Belanja adalah pilihan. Setiap pilihan memiliki konsekuensi.
           </p>
-          <p className="mt-3 text-[15px] font-semibold text-orange-deep">Sebelum checkout, cek realita.</p>
+          <p className="mt-3 max-w-[30rem] text-[1.02rem] leading-relaxed text-muted">
+            Belanja di marketplace virtual dengan budget Rp1.000.000, pilih cara bayar, lalu lihat konsekuensinya. Tanpa daftar, tanpa uang sungguhan.
+          </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <ButtonLink href="/marketplace" variant="accent" size="lg" className="tracking-[0.02em]">
               MULAI SIMULASI
             </ButtonLink>
-            <ButtonLink href="/marketplace" variant="outline" size="lg" className="tracking-[0.02em]">
-              JELAJAHI MARKETPLACE
+            <ButtonLink href="/#cara-kerja" variant="outline" size="lg" className="tracking-[0.02em]">
+              LIHAT CARA KERJA
             </ButtonLink>
           </div>
 
@@ -151,10 +155,10 @@ export function Hero() {
                     <span className="text-ink">Rp0</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Bulan depan s/d 3 bln</span>
-                    <span className="text-danger">{formatIDR(paylater.schedule[0]?.payment ?? 0)}</span>
+                    <span>Tagihan {ASSUMPTIONS.paylaterDueDays} hari lagi</span>
+                    <span className="text-danger">{formatIDR(paylater.totalRepayment)}</span>
                   </div>
-                  <p className="pt-2 text-center text-[10.5px]">*asumsi simulasi: 3%/bulan flat + admin 1%</p>
+                  <p className="pt-2 text-center text-[10.5px]">*asumsi simulasi: biaya {ASSUMPTIONS.paylaterFeePct}%, bukan tarif penyedia mana pun</p>
                 </motion.div>
                 <div className="barcode mx-auto mt-4 h-8 w-4/5 opacity-80" aria-hidden />
               </div>

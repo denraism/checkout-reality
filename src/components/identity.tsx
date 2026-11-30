@@ -314,7 +314,7 @@ function CardEditor({ session, createdAt }: { session: string; createdAt: number
           <p className="mt-6 text-[13px] text-muted">
             Kartu ini fiktif dan hanya untuk hiburan. Kami tidak meminta dan tidak menyimpan data identitas resmi apa pun.{" "}
             <Link href="/laporan" className="link-underline text-ink">
-              Lihat laporan kenyataanmu
+              Lihat hasil simulasimu
             </Link>
           </p>
         </div>

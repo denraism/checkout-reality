@@ -9,19 +9,31 @@ import { Check, ChevronLeft, Info } from "lucide-react";
 import { useCart, useHydrated, useSim } from "@/lib/store";
 import { BudgetBanner, OpenBudgetButton } from "./budget";
 import { statementLines, toBasket } from "@/lib/copy";
-import { computeAll, methodMeta, methods, type SimSettings } from "@/lib/finance/scenarios";
-import type { Method, ScenarioResult } from "@/lib/finance/calc";
-import { formatIDR, formatIDRCompact, formatPct, monthLabel } from "@/lib/finance/format";
-import { Button, ButtonLink, Container, CountUp, Segmented, Slider, cx } from "./ui";
+import {
+  ASSUMPTIONS,
+  comparison,
+  computeAll,
+  installmentFor,
+  methodMeta,
+  paylaterDueDate,
+  paylaterLateExample,
+  tenors,
+  type PayMethod,
+  type SimSettings,
+} from "@/lib/finance/scenarios";
+import type { ScenarioResult } from "@/lib/finance/calc";
+import { formatDate, formatIDR, formatIDRCompact, formatPct, monthLabel } from "@/lib/finance/format";
+import { Button, ButtonLink, Container, CountUp, Segmented, cx } from "./ui";
 import { Struk, StrukRow } from "./struk";
 import { EmptyBag } from "./illustrations";
 
 const stepNames = ["Cara bayar", "Tagihan"];
 
-/** Cash needs enough virtual money; a loan needs enough to cover its provision today. */
-function blockedReason(m: Method, r: ScenarioResult, balance: number): string {
-  if (m === "cash" && balance < r.principal) return `Saldo virtual kurang ${formatIDR(r.principal - balance)}. Bayar tunai tidak bisa.`;
-  if (r.paidToday > balance) return `Biaya hari ini ${formatIDR(r.paidToday)} lebih besar dari saldo virtualmu.`;
+const OVER_BUDGET = "Belanja kamu melewati budget simulasi. Coba evaluasi kembali keranjangmu.";
+
+/** Paying directly needs enough virtual money. Installment and paylater move the cost to later months. */
+function blockedReason(m: PayMethod, r: ScenarioResult, balance: number): string {
+  if (m === "cash" && balance < r.principal) return OVER_BUDGET;
   return "";
 }
 
@@ -90,6 +102,8 @@ function CheckoutFlow() {
       futurePayments,
     );
     clearCart();
+    // Routes keep their client state between visits, so start the next checkout at step one.
+    setStep(0);
     router.push("/laporan");
   };
 
@@ -156,6 +170,7 @@ function CheckoutFlow() {
               balance={balance}
               result={result}
               method={method}
+              withInterest={settings.installment.withInterest}
               onBack={() => setStep(0)}
               onConfirm={confirm}
             />
@@ -181,222 +196,147 @@ function MethodStep({
 }: {
   total: number;
   balance: number;
-  all: Record<Method, ScenarioResult>;
+  all: Record<PayMethod, ScenarioResult>;
   settings: SimSettings;
   setSettings: (s: SimSettings) => void;
-  method: Method;
-  setMethod: (m: Method) => void;
+  method: PayMethod;
+  setMethod: (m: PayMethod) => void;
   blocked: string;
   onNext: () => void;
 }) {
-  const chartData = methods.map((m) => ({
-    name: methodMeta[m].short,
-    pokok: all[m].principal,
-    tambahan: all[m].extraCost,
-    method: m,
-  }));
+  const { months, withInterest } = settings.installment;
+  const setInstallment = (patch: Partial<SimSettings["installment"]>) =>
+    setSettings({ ...settings, installment: { ...settings.installment, ...patch } });
+  const rows = comparison(total, months);
+  const selectedKey = method === "installment" ? (withInterest ? "installment-i" : "installment-0") : method;
+  const chartData = rows.map((r) => ({ name: r.label, key: r.key, pokok: r.result.principal, tambahan: r.result.extraCost }));
+  const zero = installmentFor(total, months, false);
+  const withI = installmentFor(total, months, true);
+  const [now] = useState(() => Date.now());
+  const due = paylaterDueDate(now);
+  const late = paylaterLateExample(total);
+
   return (
     <div>
       <BudgetBanner className="mb-8" />
       <div className="flex items-start gap-3 rounded-[var(--radius-panel)] bg-orange-soft px-4 py-3 text-[13.5px] text-ink/85">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-orange-deep" />
-        <p>
-          Bunga dan biaya di bawah adalah asumsi yang bisa kamu ubah. Bukan tarif bank, paylater, atau pinjol mana pun.
-        </p>
+        <p>Semua pembayaran di sini virtual. Bunga dan biaya adalah asumsi simulasi, bukan tarif bank, paylater, atau pinjol mana pun.</p>
       </div>
 
-      <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4" role="radiogroup" aria-label="Cara bayar">
-        {methods.map((m) => {
-          const r = all[m];
-          const selected = method === m;
-          const reason = blockedReason(m, r, balance);
-          const monthlyPct = balance > 0 ? (r.monthly / balance) * 100 : null;
-          return (
-            <div
-              key={m}
-              className={cx(
-                "flex flex-col rounded-[var(--radius-panel)] border bg-surface p-5 transition-[border-color,box-shadow]",
-                selected ? (reason ? "border-danger shadow-[0_0_0_1px_var(--color-danger)]" : "border-ink shadow-[0_0_0_1px_var(--color-ink)]") : "border-line",
-              )}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                aria-disabled={Boolean(reason) || undefined}
-                onClick={() => setMethod(m)}
-                className={cx("flex items-start justify-between gap-3 text-left", reason && "opacity-60")}
-              >
-                <span>
-                  <span className="font-display block text-lg font-bold tracking-[-0.02em]">{methodMeta[m].label}</span>
-                  <span className="mt-0.5 block text-[12.5px] text-muted">{methodMeta[m].line}</span>
-                </span>
-                <span
-                  className={cx(
-                    "mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full border",
-                    selected ? "border-ink bg-ink text-white" : "border-line-strong",
-                  )}
-                  aria-hidden
-                >
-                  {selected ? <Check className="h-3 w-3" /> : null}
-                </span>
-              </button>
+      <div className="mt-8 grid gap-4 lg:grid-cols-3" role="radiogroup" aria-label="Metode pembayaran">
+        {/* A. Bayar langsung */}
+        <MethodCard m="cash" method={method} setMethod={setMethod} blocked={blocked && method === "cash" ? blocked : balance < total ? OVER_BUDGET : ""}>
+          <dl className="space-y-2 text-[13px]">
+            <Row label="Total harga produk" value={formatIDR(total)} strong />
+            <Row label="Budget simulasi" value={formatIDR(balance)} />
+            <Row label="Sisa budget setelah pembelian" value={formatIDR(balance - total)} tone={balance - total < 0 ? "danger" : "success"} />
+          </dl>
+        </MethodCard>
 
-              <dl className="mt-5 space-y-2 text-[13px]">
-                <Row label="Bayar hari ini" value={formatIDR(r.paidToday)} />
-                <Row label={m === "cash" ? "Per bulan" : "Per bulan"} value={m === "cash" ? "–" : formatIDR(r.monthly)} />
-                <Row label="Total dibayar" value={formatIDR(r.totalRepayment)} strong />
-                <Row label="Biaya tambahan" value={formatIDR(r.extraCost)} tone={r.extraCost > 0 ? "danger" : "success"} />
-                {r.effectiveAnnualPct !== null && r.extraCost > 0 ? (
-                  <Row label="Biaya efektif/tahun" value={formatPct(r.effectiveAnnualPct, 1)} tone="danger" />
-                ) : null}
-              </dl>
-
-              <div className="mt-5 border-t border-line pt-4">
-                {reason ? (
-                  <p className="text-[12.5px] text-danger">{reason}</p>
-                ) : m === "cash" ? (
-                  <p className="text-[12.5px] text-success">Sisa budget virtual setelah bayar: {formatIDR(balance - total)}.</p>
-                ) : (
-                  <p className={cx("text-[12.5px]", monthlyPct !== null && monthlyPct > 100 ? "text-danger" : "text-muted")}>
-                    {monthlyPct === null
-                      ? "Budget virtualmu Rp0."
-                      : `Tagihan per bulan = ${formatPct(monthlyPct, 0)} dari budget virtualmu.`}
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-4 space-y-4">
-                {m === "installment" ? (
-                  <>
-                    <TenorPicker
-                      value={settings.installment.months}
-                      options={[3, 6, 12, 24]}
-                      onChange={(v) => setSettings({ ...settings, installment: { ...settings.installment, months: v } })}
-                    />
-                    <Slider
-                      id="inst-rate"
-                      label="Bunga flat per bulan"
-                      value={settings.installment.monthlyFlatPct}
-                      min={0}
-                      max={5}
-                      step={0.25}
-                      display={formatPct(settings.installment.monthlyFlatPct, 2)}
-                      onChange={(v) => setSettings({ ...settings, installment: { ...settings.installment, monthlyFlatPct: v } })}
-                    />
-                    <Slider
-                      id="inst-admin"
-                      label="Biaya admin (sekali)"
-                      value={settings.installment.adminFeePct}
-                      min={0}
-                      max={5}
-                      step={0.5}
-                      display={formatPct(settings.installment.adminFeePct, 1)}
-                      onChange={(v) => setSettings({ ...settings, installment: { ...settings.installment, adminFeePct: v } })}
-                    />
-                  </>
-                ) : m === "paylater" ? (
-                  <>
-                    <TenorPicker
-                      value={settings.paylater.months}
-                      options={[1, 3, 6, 12]}
-                      onChange={(v) => setSettings({ ...settings, paylater: { ...settings.paylater, months: v } })}
-                    />
-                    <Slider
-                      id="pl-fee"
-                      label="Biaya per bulan (flat)"
-                      value={settings.paylater.monthlyFeePct}
-                      min={0}
-                      max={6}
-                      step={0.25}
-                      display={formatPct(settings.paylater.monthlyFeePct, 2)}
-                      onChange={(v) => setSettings({ ...settings, paylater: { ...settings.paylater, monthlyFeePct: v } })}
-                    />
-                    <Slider
-                      id="pl-late"
-                      label="Telat bayar tagihan pertama"
-                      value={settings.paylater.lateDays}
-                      min={0}
-                      max={60}
-                      step={1}
-                      display={`${settings.paylater.lateDays} hari`}
-                      onChange={(v) => setSettings({ ...settings, paylater: { ...settings.paylater, lateDays: v } })}
-                    />
-                    {settings.paylater.lateDays > 0 ? (
-                      <p className="text-[12px] text-muted">
-                        Denda asumsi {formatPct(settings.paylater.lateFeePctPerDay, 1)}/hari dari tagihan yang telat, maksimal{" "}
-                        {settings.paylater.lateFeeCapPct}%.
-                      </p>
-                    ) : null}
-                  </>
-                ) : m === "loan" ? (
-                  <>
-                    <TenorPicker
-                      value={settings.loan.months}
-                      options={[6, 12, 24, 36]}
-                      onChange={(v) => setSettings({ ...settings, loan: { ...settings.loan, months: v } })}
-                    />
-                    <Slider
-                      id="loan-rate"
-                      label="Bunga per tahun (anuitas)"
-                      value={settings.loan.annualRatePct}
-                      min={0}
-                      max={60}
-                      step={1}
-                      display={formatPct(settings.loan.annualRatePct, 0)}
-                      onChange={(v) => setSettings({ ...settings, loan: { ...settings.loan, annualRatePct: v } })}
-                    />
-                    <Slider
-                      id="loan-prov"
-                      label="Provisi di muka"
-                      value={settings.loan.provisionPct}
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      display={formatPct(settings.loan.provisionPct, 1)}
-                      onChange={(v) => setSettings({ ...settings, loan: { ...settings.loan, provisionPct: v } })}
-                    />
-                  </>
-                ) : (
-                  <p className="text-[12.5px] text-muted">Tidak ada bunga, tidak ada biaya admin, tidak ada tagihan bulan depan.</p>
-                )}
-              </div>
+        {/* B. Cicilan simulasi */}
+        <MethodCard m="installment" method={method} setMethod={setMethod}>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] text-muted">Tenor</span>
+              <Segmented
+                label="Tenor cicilan"
+                value={months}
+                onChange={(v) => {
+                  setInstallment({ months: v });
+                  setMethod("installment");
+                }}
+                options={tenors.map((t) => ({ value: t, label: `${t} bln` }))}
+              />
             </div>
-          );
-        })}
+            <div className="grid gap-2" role="radiogroup" aria-label="Skenario cicilan">
+              {[
+                { on: false, label: "Tanpa bunga", r: zero },
+                { on: true, label: "Bunga simulasi", r: withI },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={withInterest === o.on}
+                  onClick={() => {
+                    setInstallment({ withInterest: o.on });
+                    setMethod("installment");
+                  }}
+                  className={cx(
+                    "rounded-[var(--radius-control)] border p-2.5 text-left transition-colors",
+                    withInterest === o.on ? "border-ink bg-bg" : "border-line hover:border-line-strong",
+                  )}
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold">{o.label}</span>
+                    <span className="num text-[13px]">
+                      {formatIDR(o.r.monthly)}
+                      <span className="text-muted">/bln</span>
+                    </span>
+                  </span>
+                  <span className="num mt-0.5 block text-right text-[11.5px] text-muted">total {formatIDR(o.r.totalRepayment)}</span>
+                </button>
+              ))}
+            </div>
+            <dl className="space-y-2 text-[13px]">
+              <Row label="Harga awal" value={formatIDR(total)} />
+              <Row label="Bunga" value={formatIDR(all.installment.totalInterest)} tone={all.installment.totalInterest ? "danger" : undefined} />
+              <Row label="Biaya tambahan" value={formatIDR(all.installment.totalFees)} tone={all.installment.totalFees ? "danger" : undefined} />
+              <Row label="Total pembayaran" value={formatIDR(all.installment.totalRepayment)} strong />
+              <Row label="Pembayaran per bulan" value={`${formatIDR(all.installment.monthly)} × ${months}`} />
+            </dl>
+            <p className="text-[12px] text-muted">
+              {withInterest
+                ? `Asumsi: bunga flat ${ASSUMPTIONS.installmentFlatPctPerMonth}% per bulan dari harga awal, plus biaya admin ${ASSUMPTIONS.installmentAdminPct}% sekali di bulan pertama.`
+                : "Tanpa bunga dan tanpa biaya: total sama dengan harga awal, hanya dibagi per bulan."}
+            </p>
+          </div>
+        </MethodCard>
+
+        {/* C. Paylater simulasi */}
+        <MethodCard m="paylater" method={method} setMethod={setMethod}>
+          <dl className="space-y-2 text-[13px]">
+            <Row label="Total tagihan" value={formatIDR(total)} />
+            <Row label="Jatuh tempo simulasi" value={formatDate(due.toISOString())} />
+            <Row label={`Biaya layanan simulasi (${ASSUMPTIONS.paylaterFeePct}%)`} value={formatIDR(all.paylater.totalFees + all.paylater.totalInterest)} tone="danger" />
+            <Row label="Total yang harus dibayar" value={formatIDR(all.paylater.totalRepayment)} strong />
+            <Row label={`Kalau telat ${late.days} hari`} value={`+${formatIDR(late.fee)}`} tone="danger" />
+          </dl>
+          <p className="mt-3 text-[13px] font-semibold">Bayar nanti bukan berarti gratis. Kamu hanya menunda kewajiban pembayaran.</p>
+          <p className="mt-1 text-[12px] text-muted">
+            Asumsi: biaya {ASSUMPTIONS.paylaterFeePct}% dan denda {formatPct(ASSUMPTIONS.paylaterLateFeePctPerDay, 1)} per hari, hipotetis.
+          </p>
+        </MethodCard>
       </div>
 
       <div className="mt-12 grid gap-10 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <h2 className="display-sm">Barangnya sama. Harganya tidak.</h2>
-          <p className="mt-2 text-[14px] text-muted">Abu-abu: harga barang. Oranye: biaya tambahan.</p>
-          <div className="mt-6 h-[260px] w-full">
+          <h2 className="display-sm">Barangnya sama. Totalnya berbeda.</h2>
+          <p className="mt-2 text-[14px] text-muted">Abu-abu: harga barang. Oranye: bunga dan biaya tambahan.</p>
+          <div className="mt-6 h-[240px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }} barCategoryGap={14}>
+              <BarChart data={chartData} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }} barCategoryGap={12}>
                 <CartesianGrid horizontal={false} stroke="#EAE7E1" />
                 <XAxis
                   type="number"
+                  tickCount={4}
+                  minTickGap={28}
+                  interval="preserveStartEnd"
                   tickFormatter={(v) => formatIDRCompact(v)}
                   tick={{ fontSize: 11, fill: "#77736E", fontFamily: "var(--font-mono)" }}
                   axisLine={false}
                   tickLine={false}
                 />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  width={72}
-                  tick={{ fontSize: 12.5, fill: "#242424" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <YAxis type="category" dataKey="name" width={128} tick={{ fontSize: 11.5, fill: "#242424" }} axisLine={false} tickLine={false} />
                 <Tooltip
                   cursor={{ fill: "rgba(36,36,36,0.04)" }}
-                  formatter={(v, n) => [formatIDR(Number(v)), n === "pokok" ? "Pokok" : "Biaya tambahan"]}
+                  formatter={(v, n) => [formatIDR(Number(v)), n === "pokok" ? "Harga barang" : "Bunga & biaya"]}
                   contentStyle={{ borderRadius: 8, border: "1px solid #EAE7E1", fontSize: 12 }}
                 />
-                <Bar dataKey="pokok" stackId="a" fill="#D9D5CD" isAnimationActive={false}>
+                <Bar dataKey="pokok" stackId="a" isAnimationActive={false}>
                   {chartData.map((d) => (
-                    <Cell key={d.method} fill={d.method === method ? "#242424" : "#D9D5CD"} />
+                    <Cell key={d.key} fill={d.key === selectedKey ? "#242424" : "#D9D5CD"} />
                   ))}
                 </Bar>
                 <Bar dataKey="tambahan" stackId="a" fill="#F47745" radius={[0, 4, 4, 0]} isAnimationActive={false} />
@@ -417,8 +357,8 @@ function MethodStep({
             )}
             {blocked ? (
               <div className="mt-5 rounded-[var(--radius-control)] bg-danger-soft px-3.5 py-3 text-[13px] text-[#9b3a31]" role="status">
-                <p>{blocked}</p>
-                <p className="mt-1">Pilih cara bayar lain, hapus beberapa barang, atau atur budget.</p>
+                <p className="font-semibold">{blocked}</p>
+                <p className="mt-1">Kurangi barang atau atur budget. Cicilan dan paylater tetap bisa disimulasikan, tapi tagihannya ikut ke bulan berikutnya.</p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <OpenBudgetButton className="h-9 px-3 text-[13px]">Atur Budget</OpenBudgetButton>
                   <ButtonLink href="/keranjang" variant="ghost" size="sm">
@@ -442,16 +382,41 @@ function MethodStep({
   );
 }
 
-function TenorPicker({ value, options, onChange }: { value: number; options: number[]; onChange: (v: number) => void }) {
+function MethodCard({
+  m,
+  method,
+  setMethod,
+  blocked,
+  children,
+}: {
+  m: PayMethod;
+  method: PayMethod;
+  setMethod: (m: PayMethod) => void;
+  blocked?: string;
+  children: React.ReactNode;
+}) {
+  const selected = method === m;
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[13px] text-muted">Tenor</span>
-      <Segmented
-        label="Tenor"
-        value={value}
-        onChange={onChange}
-        options={options.map((o) => ({ value: o, label: o === 1 ? "1 bln" : `${o}` }))}
-      />
+    <div
+      className={cx(
+        "flex flex-col rounded-[var(--radius-panel)] border bg-surface p-5 transition-[border-color,box-shadow]",
+        selected ? (blocked ? "border-danger shadow-[0_0_0_1px_var(--color-danger)]" : "border-ink shadow-[0_0_0_1px_var(--color-ink)]") : "border-line",
+      )}
+    >
+      <button type="button" role="radio" aria-checked={selected} onClick={() => setMethod(m)} className="flex items-start justify-between gap-3 text-left">
+        <span>
+          <span className="font-display block text-lg font-bold tracking-[-0.02em]">{methodMeta[m].label}</span>
+          <span className="mt-0.5 block text-[12.5px] text-muted">{methodMeta[m].line}</span>
+        </span>
+        <span
+          className={cx("mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full border", selected ? "border-ink bg-ink text-white" : "border-line-strong")}
+          aria-hidden
+        >
+          {selected ? <Check className="h-3 w-3" /> : null}
+        </span>
+      </button>
+      <div className="mt-5 border-t border-line pt-4">{children}</div>
+      {blocked ? <p className="mt-4 text-[12.5px] font-semibold text-danger">{blocked}</p> : null}
     </div>
   );
 }
@@ -460,14 +425,7 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
   return (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-muted">{label}</dt>
-      <dd
-        className={cx(
-          "num text-right",
-          strong && "font-semibold text-ink",
-          tone === "danger" && "text-danger",
-          tone === "success" && "text-success",
-        )}
-      >
+      <dd className={cx("num text-right", strong && "font-semibold text-ink", tone === "danger" && "text-danger", tone === "success" && "text-success")}>
         {value}
       </dd>
     </div>
@@ -482,6 +440,7 @@ function Statement({
   balance,
   result,
   method,
+  withInterest,
   onBack,
   onConfirm,
 }: {
@@ -489,7 +448,8 @@ function Statement({
   total: number;
   balance: number;
   result: ScenarioResult;
-  method: Method;
+  method: PayMethod;
+  withInterest: boolean;
   onBack: () => void;
   onConfirm: () => void;
 }) {
@@ -498,18 +458,25 @@ function Statement({
   const line = statementLines[(basketItems.length + result.months) % statementLines.length];
   const [showAll, setShowAll] = useState(false);
   const rows = showAll ? result.schedule : result.schedule.slice(0, 6);
+  const due = paylaterDueDate(now);
+  const label = (m: number) => (m === 0 ? "Hari ini" : method === "paylater" ? formatDate(due.toISOString()) : monthLabel(now, m));
+  const extraLabel = method === "paylater" ? "Biaya layanan" : "Bunga";
 
   return (
     <div className="grid gap-12 lg:grid-cols-12">
       <div className="lg:col-span-7">
         <p className="font-display text-[1.6rem] font-bold leading-tight tracking-[-0.03em]">
-          {method === "cash" ? "Lunas di depan. Tidak ada tagihan yang menunggumu." : line}
+          {method === "cash"
+            ? "Lunas di depan. Tidak ada tagihan yang menunggumu."
+            : method === "paylater"
+              ? "Bayar nanti bukan berarti gratis. Kamu hanya menunda kewajiban pembayaran."
+              : line}
         </p>
 
         <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-panel)] border border-line bg-line sm:grid-cols-4">
           {[
             ["Total belanja", formatIDR(total)],
-            ["Bunga", formatIDR(result.totalInterest)],
+            [extraLabel, formatIDR(result.totalInterest)],
             ["Biaya admin & lain", formatIDR(result.totalFees)],
             ["Total pembayaran", formatIDR(result.totalRepayment)],
           ].map(([k, v], i) => (
@@ -527,9 +494,9 @@ function Statement({
               <table className="num w-full min-w-[560px] text-[13px]">
                 <thead>
                   <tr className="border-b border-line text-left text-[11.5px] text-muted">
-                    <th className="py-2 pr-3 font-medium">Bulan</th>
+                    <th className="py-2 pr-3 font-medium">{method === "paylater" ? "Jatuh tempo" : "Bulan"}</th>
                     <th className="py-2 pr-3 text-right font-medium">Pokok</th>
-                    <th className="py-2 pr-3 text-right font-medium">Bunga</th>
+                    <th className="py-2 pr-3 text-right font-medium">{extraLabel}</th>
                     <th className="py-2 pr-3 text-right font-medium">Biaya</th>
                     <th className="py-2 pr-3 text-right font-medium">Bayar</th>
                     <th className="py-2 text-right font-medium">Sisa utang</th>
@@ -538,7 +505,7 @@ function Statement({
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.month} className="border-b border-line/70">
-                      <td className="py-2 pr-3">{r.month === 0 ? "Hari ini" : monthLabel(now, r.month)}</td>
+                      <td className="py-2 pr-3">{label(r.month)}</td>
                       <td className="py-2 pr-3 text-right">{formatIDR(r.principal)}</td>
                       <td className="py-2 pr-3 text-right">{formatIDR(r.interest)}</td>
                       <td className="py-2 pr-3 text-right">{formatIDR(r.fee)}</td>
@@ -573,7 +540,7 @@ function Statement({
       <aside className="lg:col-span-5">
         <Struk
           title="TAGIHAN SIMULASI"
-          subtitle={`${methodMeta[method].label} · ${now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`}
+          subtitle={`${methodMeta[method].short}${method === "installment" ? (withInterest ? " (bunga simulasi)" : " (0%)") : ""} · ${now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`}
           footer={
             <div className="space-y-1 text-[11.5px] text-muted">
               <p>Asumsi bunga dan biaya: pengaturan simulasi, bukan tarif penyedia nyata.</p>
@@ -585,23 +552,26 @@ function Statement({
           <div className="space-y-1.5">
             <StrukRow label="Total belanja" value={formatIDR(total)} />
             <StrukRow label="Pokok" value={formatIDR(result.principal)} />
-            <StrukRow label="Bunga hipotetis" value={formatIDR(result.totalInterest)} tone={result.totalInterest ? "danger" : undefined} />
+            <StrukRow label={`${extraLabel} hipotetis`} value={formatIDR(result.totalInterest)} tone={result.totalInterest ? "danger" : undefined} />
             <StrukRow label="Biaya admin" value={formatIDR(result.totalFees)} tone={result.totalFees ? "danger" : undefined} />
             <StrukRow label="Dibayar hari ini" value={formatIDR(result.paidToday)} />
-            <StrukRow
-              label="Cicilan per bulan"
-              value={method === "cash" ? "–" : `${formatIDR(result.monthly)} × ${result.months}`}
-            />
+            {method === "paylater" ? (
+              <StrukRow label="Jatuh tempo" value={formatDate(due.toISOString())} />
+            ) : (
+              <StrukRow label="Cicilan per bulan" value={method === "cash" ? "–" : `${formatIDR(result.monthly)} × ${result.months}`} />
+            )}
           </div>
           <hr className="struk-rule my-4" />
           <StrukRow label="TOTAL BAYAR" value={formatIDR(result.totalRepayment)} strong />
           <StrukRow label="Sisa tagihan" value={formatIDR(futurePayments)} tone={futurePayments ? "danger" : "success"} sub="setelah hari ini" />
         </Struk>
-        <p className="mt-4 text-center text-[12px] text-muted">
-          <Link href="/edukasi#bunga" className="link-underline">
-            Kenapa biaya efektifnya lebih tinggi dari angka bunganya?
-          </Link>
-        </p>
+        {method !== "cash" ? (
+          <p className="mt-4 text-center text-[12px] text-muted">
+            <Link href={method === "paylater" ? "/edukasi#paylater" : "/edukasi#cicilan"} className="link-underline">
+              {method === "paylater" ? "Apa yang perlu dipikirkan sebelum bayar nanti?" : "Apa yang perlu dipikirkan sebelum mencicil?"}
+            </Link>
+          </p>
+        ) : null}
       </aside>
     </div>
   );

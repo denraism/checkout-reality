@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogOut, Menu, ShoppingBag, X } from "lucide-react";
 import { cartTotals, hydrateStores, useAccount, useBudget, useCart, useHydrated, useSim } from "@/lib/store";
 import { BudgetDialog, BudgetPill } from "./budget";
+import { productInsights } from "@/lib/insights";
 import { getProduct } from "@/lib/data/products";
 import { addedLine } from "@/lib/copy";
 import { formatIDR, formatIDRCompact } from "@/lib/finance/format";
@@ -55,7 +56,7 @@ function CartButton() {
   return (
     <Link
       href="/keranjang"
-      className="relative inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-sm font-semibold transition-colors hover:border-ink"
+      className="relative inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2.5 text-sm font-semibold transition-colors hover:border-ink sm:gap-2 sm:px-3"
       aria-label={ready ? `Keranjang, ${count} barang, total ${formatIDR(total)}` : "Keranjang"}
     >
       <ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.8} />
@@ -158,7 +159,7 @@ export function Header() {
       <a href="#konten" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded focus:bg-ink focus:px-3 focus:py-2 focus:text-white">
         Lewati ke konten
       </a>
-      <Container className="flex h-16 items-center gap-6">
+      <Container className="flex h-16 items-center gap-3 md:gap-6">
         <Logo />
         <nav className="hidden flex-1 items-center gap-1 md:flex" aria-label="Navigasi utama">
           {nav.map((n) => (
@@ -174,7 +175,7 @@ export function Header() {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <ReportLink />
           <div className="hidden md:block">
             <AccountArea />
@@ -204,7 +205,7 @@ export function Header() {
             aria-label="Navigasi seluler"
           >
             <Container className="flex flex-col gap-1 py-4">
-              {[...nav, { href: "/leaderboard", label: "Flex Leaderboard" }, { href: "/laporan", label: "Laporan kenyataan" }].map((n) => (
+              {[...nav, { href: "/laporan", label: "Hasil simulasi" }].map((n) => (
                 <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="font-display py-2 text-2xl font-bold tracking-[-0.03em]">
                   {n.label}
                 </Link>
@@ -220,16 +221,23 @@ export function Header() {
   );
 }
 
+/** Insight types whose question already appeared in a toast this session (so it never nags). */
+const toastedInsights = new Set<string>();
+
 function CartToast() {
   const lastAdded = useCart((s) => s.lastAdded);
-  const [shown, setShown] = useState<{ id: string; at: number } | null>(null);
+  const [shown, setShown] = useState<{ id: string; at: number; question?: string } | null>(null);
   const seen = useRef(0);
   const pathname = usePathname();
   useEffect(() => {
     if (!lastAdded || lastAdded.at === seen.current) return;
     seen.current = lastAdded.at;
-    setShown(lastAdded);
-    const t = setTimeout(() => setShown(null), 3800);
+    const p = getProduct(lastAdded.id);
+    const insight = p ? productInsights(p)[0] : undefined;
+    const fresh = insight && !toastedInsights.has(insight.id);
+    if (fresh) toastedInsights.add(insight.id);
+    setShown({ ...lastAdded, question: fresh ? insight.pertanyaan[0].q : undefined });
+    const t = setTimeout(() => setShown(null), fresh ? 6500 : 3800);
     return () => clearTimeout(t);
   }, [lastAdded]);
   const product = shown ? getProduct(shown.id) : undefined;
@@ -248,11 +256,17 @@ function CartToast() {
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-semibold">{product.brand} {product.productName} masuk keranjang</p>
+              {shown!.question ? (
+                <p className="mt-0.5 text-[12.5px] leading-snug text-white/85">
+                  Cek realita: {shown!.question}
+                </p>
+              ) : null}
               {over ? (
                 <p className="truncate text-[12px] text-[#ffb4a8]">Melebihi budget simulasi {formatIDR(-remaining)}.</p>
               ) : (
                 <p className="truncate text-[12px] text-white/60">
-                  Sisa budget {formatIDR(remaining)} · {addedLine(product.productId, shown!.at)}
+                  Sisa budget {formatIDR(remaining)}
+                  {shown!.question ? "" : ` · ${addedLine(product.productId, shown!.at)}`}
                 </p>
               )}
             </div>
@@ -273,7 +287,7 @@ export function Footer() {
         <div className="space-y-5">
           <Logo />
           <p className="font-display max-w-sm text-[1.65rem] font-extrabold leading-[1.02] tracking-[-0.035em]">
-            Belanja boleh. Sadar finansial tetap nomor satu.
+            Your Cart. Your Choice. Your Consequences.
           </p>
           <p className="max-w-md text-[13px] leading-relaxed text-muted">
             Simulasi edukasi keuangan dengan uang virtual. Semua transaksi tidak nyata, tanpa pembayaran sungguhan. Kami tidak
@@ -285,8 +299,7 @@ export function Footer() {
           <ul className="mt-3 space-y-2 text-[14px] text-muted">
             <li><Link className="hover:text-ink" href="/marketplace">Marketplace</Link></li>
             <li><Link className="hover:text-ink" href="/keranjang">Keranjang</Link></li>
-            <li><Link className="hover:text-ink" href="/laporan">Laporan kenyataan</Link></li>
-            <li><Link className="hover:text-ink" href="/leaderboard">Flex Leaderboard</Link></li>
+            <li><Link className="hover:text-ink" href="/laporan">Hasil simulasi</Link></li>
           </ul>
         </div>
         <div>
@@ -300,7 +313,7 @@ export function Footer() {
       </Container>
       <div className="border-t border-line">
         <Container className="flex flex-col gap-2 py-5 text-[12px] text-muted sm:flex-row sm:items-center sm:justify-between">
-          <span className="num">YOUR CART HAS DREAMS. YOUR BUDGET HAS LIMITS.</span>
+          <span className="num">YOUR WISHLIST IS RICH. YOUR BUDGET HAS LIMITS.</span>
           <span>Harga diriset 29 Nov 2026. Bukan harga langsung (live).</span>
         </Container>
       </div>

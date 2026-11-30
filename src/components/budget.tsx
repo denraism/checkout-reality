@@ -27,7 +27,7 @@ export function BudgetPill() {
       type="button"
       onClick={() => setOpen(true)}
       className={cx(
-        "inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] border bg-surface px-3 text-[13px] font-semibold transition-colors hover:border-ink",
+        "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] border bg-surface px-2.5 text-[13px] font-semibold transition-colors hover:border-ink sm:gap-2 sm:px-3",
         ready && over ? "border-danger/50 text-danger" : "border-line-strong",
       )}
       aria-label={ready ? `Budget simulasi, sisa ${formatIDR(remaining)}. Atur budget` : "Budget simulasi"}
@@ -53,7 +53,7 @@ export function BudgetBanner({ className }: { className?: string }) {
         <p className="num mt-0.5 text-[1.7rem] font-medium leading-tight tracking-[-0.03em]">{formatIDR(shownBalance)}</p>
         <p className="mt-1 max-w-md text-[12.5px] text-muted">{VIRTUAL_NOTE}</p>
       </div>
-      <div className="flex items-end gap-6 sm:text-right">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 sm:flex-nowrap sm:text-right">
         {ready && cartTotal > 0 ? (
           <div>
             <p className="text-[12px] text-muted">Sisa setelah keranjang</p>

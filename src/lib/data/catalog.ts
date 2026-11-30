@@ -150,6 +150,9 @@ const altGroups: Record<string, string[]> = {
 };
 const groupOf = new Map(Object.entries(altGroups).flatMap(([g, ids]) => ids.map((id) => [id, g] as const)));
 
+/** Like-for-like product kind (phone, laptop, sneaker, ...), when the catalog defines one. */
+export const productKind = (id: string) => groupOf.get(id);
+
 /** Cheapest in-stock product of the same kind that costs less. Used by the regret tool. */
 export function cheaperAlternative(product: Product): Product | undefined {
   const group = groupOf.get(product.productId);

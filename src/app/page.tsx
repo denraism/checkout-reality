@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Hero, ShoppingTrap, AwarenessList } from "@/components/landing";
+import { PancasilaSection } from "@/components/pancasila";
 import { CategoryGrid } from "@/components/category-tiles";
 import { ProductCard } from "@/components/product-card";
 import { ButtonLink, Container, Eyebrow, Price, ProductImage } from "@/components/ui";
@@ -11,9 +12,9 @@ import { formatIDR } from "@/lib/finance/format";
 
 const steps = [
   { title: "Masuk marketplace", body: "Tanpa daftar. Budget virtual Rp1.000.000 langsung siap." },
-  { title: "Pilih barang", body: `${products.length} produk asli, harga referensi Indonesia.` },
-  { title: "Checkout simulasi", body: "Tunai, cicilan, paylater, atau pinjaman. Semua virtual." },
-  { title: "Cek realita", body: "Lihat tagihan dan laporan belanjamu." },
+  { title: "Pilih barang", body: `${products.length} produk asli, harga referensi Indonesia, lengkap dengan Cek realita.` },
+  { title: "Checkout simulasi", body: "Bayar langsung, cicilan, atau paylater. Semua virtual." },
+  { title: "Financial Reality Check", body: "Lihat hasil belanjamu: budget, tagihan, dan pelajarannya." },
 ];
 
 export default function Home() {
@@ -69,7 +70,7 @@ export default function Home() {
         <Container>
           <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
             <div>
-              <Eyebrow>Trending flex items</Eyebrow>
+              <Eyebrow>Trending</Eyebrow>
               <h2 className="display-md mt-3 max-w-2xl">Sedang ramai di timeline.</h2>
             </div>
             <p className="max-w-xs text-[13px] text-muted">Pilihan redaksi, bukan data penjualan.</p>
@@ -125,8 +126,10 @@ export default function Home() {
         </Container>
       </section>
 
+      <PancasilaSection className="py-20 md:py-28" />
+
       {/* The shopping trap */}
-      <section className="py-20 md:py-28">
+      <section className="border-t border-line bg-surface py-20 md:py-28">
         <Container>
           <Eyebrow>The shopping trap</Eyebrow>
           <h2 className="display-md mt-3 max-w-3xl">Diskon besar, keputusan jangan ikut impulsif.</h2>
@@ -138,7 +141,7 @@ export default function Home() {
       </section>
 
       {/* Awareness */}
-      <section className="border-t border-line bg-surface py-20 md:py-28">
+      <section className="border-t border-line py-20 md:py-28">
         <Container className="grid gap-12 lg:grid-cols-12">
           <div className="lg:col-span-4">
             <Eyebrow>Financial awareness</Eyebrow>

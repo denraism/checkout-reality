@@ -11,6 +11,8 @@ import { formatIDR, formatNumber } from "@/lib/finance/format";
 import { Button, ButtonLink, Container, ProductImage, Segmented } from "./ui";
 import { Struk, StrukRow } from "./struk";
 import { EmptyBag } from "./illustrations";
+import { RealityNote } from "./reality-note";
+import { cartInsights, productInsights } from "@/lib/insights";
 
 export function CartView() {
   const ready = useHydrated();
@@ -22,6 +24,8 @@ export function CartView() {
   const setTag = useCart((s) => s.setTag);
   const wallet = useSim((s) => s.wallet);
   const openBudget = useBudgetDialog((s) => s.setOpen);
+  const reflections = useSim((s) => s.reflections);
+  const [openNote, setOpenNote] = useState<string | null>(null);
 
   if (!ready) {
     return (
@@ -34,6 +38,8 @@ export function CartView() {
 
   const basket = toBasket(lines);
   const over = basket.total > wallet.balance;
+  const notes = cartInsights(basket, wallet.balance, lines.map((l) => l.addedAt));
+  const answered = (id: string) => Object.entries(reflections).some(([k, v]) => k.startsWith(`${id}::`) && v.some((a) => a !== null));
   const mood = cartMood(basket);
   const stats = basketStats(basket);
 
@@ -76,6 +82,8 @@ export function CartView() {
             </motion.div>
           </AnimatePresence>
 
+          {notes.length ? <RealityNote className="mt-8" scope="cart" insights={notes} compact /> : null}
+
           <ul className="mt-10 divide-y divide-line border-y border-line">
             <AnimatePresence initial={false}>
               {basket.items.map(({ product, qty, subtotal, tag }) => (
@@ -100,7 +108,7 @@ export function CartView() {
                             {product.productName}
                           </Link>
                           <p className="text-[12.5px] text-muted">{product.variant}</p>
-                          <div className="mt-2">
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
                             <Segmented
                               label={`Tandai ${product.productName}`}
                               value={tag ?? "none"}
@@ -110,6 +118,15 @@ export function CartView() {
                                 { value: "pengen", label: "Pengen" },
                               ]}
                             />
+                            <button
+                              type="button"
+                              onClick={() => setOpenNote(openNote === product.productId ? null : product.productId)}
+                              aria-expanded={openNote === product.productId}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] px-2 text-[12.5px] font-semibold text-orange-deep hover:bg-orange-soft"
+                            >
+                              {answered(product.productId) ? null : <span className="h-1.5 w-1.5 rounded-full bg-orange" aria-hidden />}
+                              {openNote === product.productId ? "Tutup cek realita" : "Cek realita"}
+                            </button>
                           </div>
                         </div>
                         <button
@@ -151,6 +168,9 @@ export function CartView() {
                       </div>
                     </div>
                   </div>
+                  {openNote === product.productId ? (
+                    <RealityNote compact className="mb-5" scope={product.productId} insights={productInsights(product, wallet.balance - basket.total + product.price * qty)} />
+                  ) : null}
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -226,8 +246,8 @@ export function CartView() {
             </Struk>
             {over ? (
               <div className="mt-6 rounded-[var(--radius-control)] bg-danger-soft px-4 py-3.5 text-[13.5px] text-[#9b3a31]" role="status">
-                <p className="font-semibold">Keranjangmu melebihi budget simulasi.</p>
-                <p className="mt-1">Bayar tunai tidak bisa. Hapus beberapa barang, atur budget, atau coba cicilan dan lihat konsekuensinya.</p>
+                <p className="font-semibold">Belanja kamu melewati budget simulasi. Coba evaluasi kembali keranjangmu.</p>
+                <p className="mt-1">Bayar langsung tidak bisa dipakai. Kurangi barang atau atur budget. Cicilan dan paylater tetap bisa disimulasikan, tapi tagihannya ikut ke bulan berikutnya.</p>
                 <button type="button" onClick={() => openBudget(true)} className="mt-2 font-semibold underline underline-offset-2">
                   Atur Budget
                 </button>

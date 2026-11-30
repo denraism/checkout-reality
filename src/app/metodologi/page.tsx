@@ -17,6 +17,7 @@ export default function MethodologyPage() {
     return acc;
   }, {});
   const withImage = products.filter((p) => p.image).length;
+  const commons = products.filter((p) => p.image?.includes("wikimedia.org")).length;
 
   return (
     <Container className="pt-12 md:pt-16">
@@ -40,8 +41,9 @@ export default function MethodologyPage() {
           </p>
           <p>
             Foto produk: {withImage} dari {products.length} produk memakai foto dari situs resmi merek atau peritel yang
-            halamannya kami cek. Sisanya memakai label tipografis, karena kami tidak mau menampilkan foto yang belum pasti sesuai
-            dengan varian.
+            halamannya kami cek, atau foto berlisensi bebas dari Wikimedia Commons ({commons} produk, nama fotografer dan lisensinya
+            tercantum di halaman produk). Sisanya memakai label tipografis, karena kami tidak mau menampilkan foto yang belum pasti
+            sesuai dengan varian.
           </p>
         </div>
         <aside className="lg:col-span-5">

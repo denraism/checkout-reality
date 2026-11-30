@@ -73,9 +73,14 @@ export function Price({
   muted?: boolean;
 }) {
   return (
-    <span className={cx("num whitespace-nowrap", muted && "text-muted", className)}>
-      {formatIDR(value)}
-      {max && max > value ? <span className="text-muted"> – {formatIDR(max)}</span> : null}
+    <span className={cx("num", muted && "text-muted", className)}>
+      <span className="whitespace-nowrap">{formatIDR(value)}</span>
+      {max && max > value ? (
+        <>
+          {" "}
+          <span className="whitespace-nowrap text-muted">– {formatIDR(max)}</span>
+        </>
+      ) : null}
     </span>
   );
 }

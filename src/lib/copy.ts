@@ -1,7 +1,9 @@
-import type { CartLine, NeedTag, Product } from "@/lib/types";
+import type { CartLine, CategoryId, NeedTag, Product } from "@/lib/types";
 import { getProduct, COFFEE_REFERENCE } from "@/lib/data/products";
-import type { Method, ScenarioResult } from "@/lib/finance/calc";
-import { formatIDR, formatNumber } from "@/lib/finance/format";
+import type { ScenarioResult } from "@/lib/finance/calc";
+import type { PayMethod } from "@/lib/finance/scenarios";
+import { categories } from "@/lib/data/catalog";
+import { formatIDR } from "@/lib/finance/format";
 
 export interface Basket {
   items: { product: Product; qty: number; subtotal: number; tag?: NeedTag }[];
@@ -120,163 +122,109 @@ export function addedLine(id: string, nth: number) {
   return addLines[h % addLines.length];
 }
 
-// ───────────────────────────── Personality
+// ───────────────────────────── Report: evaluation and lessons
 
-export type PersonalityId = "flex" | "ceo" | "fomo" | "paylater" | "conscious";
-
-export const personalities: Record<
-  PersonalityId,
-  { name: string; verdict: string; detail: string }
-> = {
-  flex: {
-    name: "THE FLEX ADDICT",
-    verdict:
-      "Selamat! Kamu berhasil membangun citra sosial yang luar biasa. Sayangnya, rekeningmu tidak ikut berkembang.",
-    detail: "Sebagian besar belanjamu adalah keinginan, dan banyak yang dibeli supaya terlihat.",
-  },
-  ceo: {
-    name: "CEO OF CHECKOUT",
-    verdict: "Kamu memimpin keranjang dengan visi besar, eksekusi cepat, dan tanpa rapat anggaran.",
-    detail: "Banyak barang dari banyak kategori sekaligus. Ekspansinya agresif, laporan keuangannya menyusul.",
-  },
-  fomo: {
-    name: "THE FOMO VICTIM",
-    verdict: "Semua orang punya, jadi kamu juga harus punya. Algoritma media sosial bangga padamu.",
-    detail: "Keranjangmu dipenuhi barang yang sedang ramai, dan keputusanmu diambil cepat.",
-  },
-  paylater: {
-    name: "PAYLATER ENTHUSIAST",
-    verdict: "Kamu percaya penuh pada dirimu di masa depan. Semoga dia juga percaya padamu.",
-    detail: "Kamu memilih menunda pembayaran, dan biaya tambahannya ikut kamu bawa ke bulan-bulan berikutnya.",
-  },
-  conscious: {
-    name: "FINANCIALLY CONSCIOUS",
-    verdict: "Kamu belanja seperlunya dan tidak membayar bunga untuk gaya hidup. Kami sedikit kecewa, tapi kamu menang.",
-    detail: "Belanjamu masih di dalam budget simulasi dan didominasi kebutuhan.",
-  },
-};
-
-export function decidePersonality(args: {
+export interface ReportInput {
   basket: Basket;
-  method: Method;
+  method: PayMethod;
   result: ScenarioResult;
-  /** Virtual budget at checkout. */
+  /** Virtual budget before checkout. */
   budget: number;
-  browseMs: number;
-}): PersonalityId {
-  const { basket, method, result, budget, browseMs } = args;
-  const s = basketStats(basket);
-  const withinBudget = budget > 0 && basket.total <= budget;
-  if (withinBudget && result.extraCost === 0 && s.wantsShare < 0.5) return "conscious";
-
-  const extraRatio = basket.total > 0 ? result.extraCost / basket.total : 0;
-  const fast = basket.count >= 3 && browseMs > 0 && browseMs < 4 * 60_000;
-  const scores: Record<Exclude<PersonalityId, "conscious">, number> = {
-    flex: s.wantsShare * 100 + s.status * 12,
-    ceo: basket.count * 6 + s.categories * 9,
-    fomo: s.fomo * 20 + (fast ? 30 : 0),
-    paylater: (method === "paylater" ? 85 : 0) + (method !== "cash" ? extraRatio * 220 : 0),
-  };
-  return (Object.entries(scores).sort((a, b) => b[1] - a[1])[0][0] as PersonalityId) ?? "flex";
+  /** Installment months, for wording. */
+  months: number;
+  /** "Due" label for the last bill (month name or paylater date). */
+  lastDue?: string;
 }
 
-// ───────────────────────────── Roast
+/** Spend per category, biggest first. */
+export function categorySpend(b: Basket): { id: CategoryId; label: string; amount: number; share: number }[] {
+  const by = new Map<CategoryId, number>();
+  for (const it of b.items) by.set(it.product.category, (by.get(it.product.category) ?? 0) + it.subtotal);
+  return [...by.entries()]
+    .map(([id, amount]) => ({ id, label: categoryLabel(id), amount, share: b.total ? amount / b.total : 0 }))
+    .sort((x, y) => y.amount - x.amount);
+}
 
-export function roast(args: { basket: Basket; method: Method; result: ScenarioResult; budget: number }): string[] {
-  const { basket, method, result, budget } = args;
-  const s = basketStats(basket);
+const categoryLabel = (id: CategoryId) => categories.find((c) => c.id === id)?.label ?? id;
+
+const joinId = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} dan ${xs[xs.length - 1]}`);
+
+/** "Hasil Simulasi Belanja Kamu": plain, factual sentences. No labels, no judgement of real finances. */
+export function evaluation({ basket, method, result, budget, months, lastDue }: ReportInput): string[] {
   const out: string[] = [];
-  const top = [...basket.items].sort((a, b) => b.subtotal - a.subtotal)[0];
+  const pct = budget > 0 ? Math.round((basket.total / budget) * 100) : 0;
+  if (budget > 0 && basket.total <= budget) out.push(`Kamu menggunakan ${pct}% dari budget simulasi.`);
+  else if (budget > 0) out.push(`Total belanjamu ${pct}% dari budget simulasi, melewati budget sebesar ${formatIDR(basket.total - budget)}.`);
 
-  if (budget > 0 && basket.total > budget) {
+  const cats = categorySpend(basket);
+  if (cats.length === 1) out.push(`Seluruh pengeluaran berasal dari kategori ${cats[0].label}.`);
+  else if (cats.length > 1) {
+    const top = cats.filter((c, i) => i < 2 && c.share >= 0.2).map((c) => c.label);
+    out.push(`Sebagian besar pengeluaran berasal dari kategori ${joinId(top.length ? top : [cats[0].label])}.`);
+  }
+
+  if (method === "cash") out.push("Kamu membayar langsung, jadi tidak ada tagihan di bulan berikutnya.");
+  else if (method === "installment")
     out.push(
-      basket.total >= budget * 2
-        ? `Belanjaanmu ${formatNumber(basket.total / budget, 1)} kali budget simulasimu. Budget-nya pulang duluan.`
-        : `Budget simulasimu ${formatIDR(budget)}. Belanjaanmu ${formatIDR(basket.total)}. Selisihnya bukan salah ketik.`,
+      `Kamu memilih cicilan ${months} bulan: ${formatIDR(result.monthly)} per bulan${lastDue ? ` sampai ${lastDue}` : ""}${
+        result.extraCost > 0 ? `, dengan tambahan ${formatIDR(result.extraCost)} dari bunga dan biaya simulasi` : ""
+      }.`,
     );
-  }
-  if (top && basket.items.length > 1) {
-    const pct = Math.round((top.subtotal / basket.total) * 100);
-    out.push(`${top.product.productName} sendirian menyumbang ${pct}% dari total. Satu barang, satu tanggung jawab besar.`);
-  }
-  if (s.count("sneakers") >= 2) out.push(`${s.count("sneakers")} pasang sneakers. Kakimu cuma dua, jadwal nongkrongmu yang banyak.`);
-  if (s.count("skincare") >= 3) out.push(`${s.count("skincare")} produk skincare. Wajahmu glowing, saldo virtualmu memerah.`);
-  if (s.status >= 2) out.push(`${s.status} barang berlabel gengsi. Status terkini: menunggu gajian.`);
-  if (s.count("gaming") >= 2) out.push("Setup gaming lengkap. Satu-satunya yang belum level up: tabungan.");
-  if (s.count("kamera") >= 1) out.push("Peralatan konten sudah siap. Sekarang tinggal cari kontennya.");
-  if (s.count("transportasi") >= 1 && method !== "cash")
-    out.push("Kendaraan dicicil, gaya hidup juga dicicil. Dua tangki yang harus diisi tiap bulan.");
-  if (s.count("kopi") >= 1) {
-    out.push(`Total keranjangmu setara ${formatNumber(cupsOf(basket.total))} gelas ${COFFEE_REFERENCE.productName}. Manis di awal, pahit di mutasi.`);
-  }
-  if (method === "paylater") out.push("Paylater itu bukan uang gratis. Itu uang yang belum ditagih.");
-  if (method === "loan") out.push("Kamu meminjam uang untuk belanja keinginan. Bunganya tidak peduli alasanmu.");
-  if (method === "installment" && result.extraCost > 0)
-    out.push(`Cicilan ini menambah ${formatIDR(result.extraCost)}. Barangnya sama, harganya naik karena kesabaranmu kurang.`);
-  if (s.needsShare >= 0.8) out.push("Isi keranjangmu kebanyakan kebutuhan. Kami kehabisan bahan roasting. Sebel.");
-  if (out.length < 2) out.push("Keranjang penuh, masa depan masih loading.");
-  return out.slice(0, 5);
+  else out.push(`Kamu memilih bayar nanti. Tagihan ${formatIDR(result.totalRepayment)} menunggu${lastDue ? ` pada ${lastDue}` : " bulan depan"}.`);
+
+  const s = basketStats(basket);
+  if (s.wantsShare >= 0.5) out.push("Sebagian besar isi keranjang termasuk keinginan. Pertimbangkan kembali apakah semua barang benar-benar dibutuhkan.");
+  else if (budget > 0 && basket.total > budget) out.push("Pertimbangkan kembali barang mana yang paling dibutuhkan, lalu tunda sisanya.");
+  else out.push("Isi keranjangmu didominasi kebutuhan dan masih dalam budget simulasi.");
+  return out;
 }
 
-// ───────────────────────────── Recommendations
-
-export function recommendations(args: {
-  basket: Basket;
-  method: Method;
-  result: ScenarioResult;
-  budget: number;
-}): { title: string; body: string }[] {
-  const { basket, method, result, budget } = args;
+/** Up to three lessons, picked from what actually happened in this simulation. */
+export function lessons({ basket, method, result, budget }: ReportInput): { title: string; body: string }[] {
   const s = basketStats(basket);
-  const recs: { title: string; body: string }[] = [];
+  const out: { title: string; body: string }[] = [];
+  const over = budget > 0 && basket.total > budget;
 
-  if (method !== "cash" && budget > 0 && result.monthly > budget) {
-    recs.push({
-      title: "Cicilannya lebih besar dari budget",
-      body: `Tagihan per bulan ${formatIDR(result.monthly)}, lebih besar dari seluruh budget simulasimu. Di dunia nyata, ini tanda barangnya belum terjangkau.`,
+  if (method === "installment" && result.extraCost > 0)
+    out.push({
+      title: "Bunga membuat barang yang sama jadi lebih mahal",
+      body: `Di skenario ini kamu membayar ${formatIDR(result.extraCost)} lebih banyak dibanding bayar langsung, hanya karena pembayarannya dibagi.`,
     });
-  }
-  if (budget > 0 && basket.total > budget) {
-    recs.push({
-      title: "Pisahkan keranjang",
-      body: "Beli yang dibutuhkan dulu, sesuai budget. Sisanya simpan di wishlist dan lihat lagi 30 hari kemudian.",
+  if (method === "installment" && result.extraCost === 0)
+    out.push({
+      title: "Cicilan 0% tetap mengikat bulan berikutnya",
+      body: `Tidak ada bunga, tapi ${formatIDR(result.monthly)} sudah punya tujuan setiap bulan. Ruang untuk kebutuhan lain jadi lebih sempit.`,
     });
-  }
-  if (s.wantsShare >= 0.5) {
-    recs.push({
-      title: "Coba aturan 72 jam",
-      body: "Tunggu tiga hari sebelum membeli barang keinginan. Masih mau dan uangnya ada? Beli tanpa rasa bersalah.",
+  if (method === "paylater")
+    out.push({
+      title: "Bayar nanti tetap harus dibayar",
+      body: "Paylater menunda kewajiban, bukan menghapusnya. Kalau telat, biaya bisa bertambah setiap hari.",
     });
-  }
-  if (method === "paylater") {
-    recs.push({
-      title: "Perlakukan paylater seperti utang",
-      body: "Catat jatuh temponya, jangan menumpuk tagihan di bulan yang sama, dan matikan fiturnya kalau sering tergoda.",
+  if (method === "cash" && !over)
+    out.push({
+      title: "Bayar langsung menjaga bulan depan tetap bebas",
+      body: "Tidak ada tagihan yang menunggu. Yang berkurang hanya budget hari ini, dan angkanya jelas.",
     });
-  }
-  if (method === "loan") {
-    recs.push({
-      title: "Jangan pinjam untuk barang konsumtif",
-      body: "Kalau terpaksa meminjam, pastikan pemberi pinjaman terdaftar dan diawasi OJK. Kontak OJK 157 bisa dipakai untuk mengecek legalitas.",
+  if (over)
+    out.push({
+      title: "Urutkan prioritas, lalu tunda sisanya",
+      body: "Kalau keranjang melewati budget, beli yang paling dibutuhkan dulu. Sisanya simpan di wishlist dan lihat lagi beberapa hari kemudian.",
     });
-  }
-  if (method !== "cash" && result.extraCost > 0) {
-    recs.push({
-      title: "Menabung dulu menghapus biayanya",
-      body: `Biaya tambahan di skenario ini ${formatIDR(result.extraCost)}. Kalau menabung dulu lalu bayar tunai, biaya itu nol.`,
+  if (s.wantsShare >= 0.5)
+    out.push({
+      title: "Beri jeda untuk barang keinginan",
+      body: "Tunggu 72 jam sebelum membeli barang yang hanya kamu inginkan. Kalau masih mau dan budget-nya ada, belilah dengan tenang.",
     });
-  }
-  recs.push({
-    title: "Dana darurat sebelum barang impian",
-    body: "Patokan umum: siapkan dana darurat 3–6 kali pengeluaran bulanan sebelum membeli barang besar.",
+  if (s.count("kopi") > 0)
+    out.push({
+      title: "Kebiasaan kecil juga punya total",
+      body: `Satu ${COFFEE_REFERENCE.productName} sehari selama sebulan sekitar ${formatIDR(COFFEE_REFERENCE.price * 30)}. Tidak harus berhenti, cukup sadar angkanya.`,
+    });
+  out.push({
+    title: "Pisahkan butuh dan pengen sebelum checkout",
+    body: "Pertanyaan sederhana sebelum membayar sering lebih berguna daripada kalkulator mana pun.",
   });
-  if (s.count("kopi") > 0) {
-    recs.push({
-      title: "Hitung kebiasaan kecilmu",
-      body: `Satu ${COFFEE_REFERENCE.productName} sehari selama sebulan sekitar ${formatIDR(COFFEE_REFERENCE.price * 30)}. Tidak perlu berhenti, cukup sadar angkanya.`,
-    });
-  }
-  return recs.slice(0, 4);
+  return out.slice(0, 3);
 }
 
 // ───────────────────────────── Statement one-liners
