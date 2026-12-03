@@ -17,18 +17,3 @@ export async function downloadNodeAsPng(node: HTMLElement, filename: string) {
   a.click();
   a.remove();
 }
-
-/** Shares a node as an image with the Web Share API when supported, otherwise downloads it. */
-export async function shareNodeAsPng(node: HTMLElement, filename: string, text: string): Promise<"shared" | "downloaded"> {
-  const { toBlob } = await import("html-to-image");
-  const blob = await toBlob(node, { pixelRatio: 2, cacheBust: true, backgroundColor: "#FAF9F6" });
-  if (blob && typeof navigator !== "undefined" && "canShare" in navigator) {
-    const file = new File([blob], filename, { type: "image/png" });
-    if (navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], text });
-      return "shared";
-    }
-  }
-  await downloadNodeAsPng(node, filename);
-  return "downloaded";
-}

@@ -4,7 +4,7 @@ import { Marketplace } from "@/components/marketplace";
 import { Container } from "@/components/ui";
 
 export const metadata: Metadata = {
-  title: "Flex Marketplace",
+  title: "Marketplace",
   description: "88 produk incaran anak muda Indonesia dengan harga referensi yang bisa dicek sumbernya.",
 };
 

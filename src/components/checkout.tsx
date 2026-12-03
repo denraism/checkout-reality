@@ -2,577 +2,396 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Check, ChevronLeft, Info } from "lucide-react";
-import { useCart, useHydrated, useSim } from "@/lib/store";
-import { BudgetBanner, OpenBudgetButton } from "./budget";
-import { statementLines, toBasket } from "@/lib/copy";
+import { useMemo, useState } from "react";
+import { ArrowRight, Check, ChevronLeft, Info } from "lucide-react";
+import { cartTotals, useCart, useHydrated, useSim } from "@/lib/store";
 import {
-  ASSUMPTIONS,
-  comparison,
   computeAll,
-  installmentFor,
+  interestRates,
   methodMeta,
+  methods,
   paylaterDueDate,
-  paylaterLateExample,
+  paylaterFees,
   tenors,
+  PAYLATER_DUE_DAYS,
+  type AllScenarios,
   type PayMethod,
   type SimSettings,
 } from "@/lib/finance/scenarios";
-import type { ScenarioResult } from "@/lib/finance/calc";
-import { formatDate, formatIDR, formatIDRCompact, formatPct, monthLabel } from "@/lib/finance/format";
-import { Button, ButtonLink, Container, CountUp, Segmented, cx } from "./ui";
-import { Struk, StrukRow } from "./struk";
+import { formatDate, formatIDR, monthLabel } from "@/lib/finance/format";
+import { Button, ButtonLink, Container, ProductImage, cx } from "./ui";
 import { EmptyBag } from "./illustrations";
 
-const stepNames = ["Cara bayar", "Tagihan"];
-
-const OVER_BUDGET = "Belanja kamu melewati budget simulasi. Coba evaluasi kembali keranjangmu.";
-
-/** Paying directly needs enough virtual money. Installment and paylater move the cost to later months. */
-function blockedReason(m: PayMethod, r: ScenarioResult, balance: number): string {
-  if (m === "cash" && balance < r.principal) return OVER_BUDGET;
-  return "";
-}
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmtDay = (d: Date) => formatDate(isoDay(d), true);
 
 export function Checkout() {
   const ready = useHydrated();
   if (!ready) {
     return (
       <Container className="py-16">
-        <h1 className="display-lg">Checkout</h1>
-        <p className="mt-3 text-muted">Menyiapkan kasir…</p>
+        <h1 className="display-lg">Simulasi pembayaran</h1>
+        <p className="mt-3 text-muted">Menyiapkan simulasi…</p>
       </Container>
     );
   }
-  return <CheckoutFlow />;
+  return <PaymentSimulator />;
 }
 
-/** Mounted only after saved state is loaded, so the virtual balance is the real saved one. */
-function CheckoutFlow() {
+/** Mounted only after saved state is loaded, so the cart and chosen options are the saved ones. */
+function PaymentSimulator() {
   const lines = useCart((s) => s.lines);
   const clearCart = useCart((s) => s.clear);
-  const { settings, method, setSettings, setMethod, commit, wallet } = useSim();
-  const balance = wallet.balance;
+  const { settings, method, setSettings, setMethod, commit } = useSim();
   const router = useRouter();
-  const [step, setStep] = useState(0);
+  const [now] = useState(() => Date.now());
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [step]);
-
-  const basket = useMemo(() => toBasket(lines), [lines]);
-  const all = useMemo(() => computeAll(basket.total, settings), [basket.total, settings]);
+  const basket = useMemo(() => cartTotals(lines), [lines]);
+  const all = useMemo<AllScenarios | null>(() => {
+    try {
+      return computeAll(basket.total, settings);
+    } catch {
+      return null;
+    }
+  }, [basket.total, settings]);
 
   if (basket.count === 0) {
     return (
       <Container className="py-16 md:py-24">
         <EmptyBag className="mb-8 h-auto w-32" />
-        <h1 className="display-lg max-w-3xl">Belum ada yang bisa di-checkout.</h1>
-        <p className="mt-4 max-w-lg text-[1.05rem] text-muted">Keranjangmu kosong. Simulasinya butuh barang dulu.</p>
+        <h1 className="display-lg max-w-3xl">Keranjangmu masih kosong.</h1>
+        <p className="mt-4 max-w-lg text-[1.05rem] text-muted">Pilih barang dulu, lalu kembali ke sini untuk melihat estimasi pembayarannya.</p>
         <ButtonLink href="/marketplace" className="mt-8" size="lg">
-          Pilih barang dulu
+          Ke marketplace
         </ButtonLink>
       </Container>
     );
   }
 
-  const result = all[method];
-  const blocked = blockedReason(method, result, balance);
-  const canNext = !blocked;
+  if (!all) {
+    return (
+      <Container className="py-16">
+        <h1 className="display-lg">Simulasi pembayaran</h1>
+        <p className="mt-4 max-w-lg text-muted" role="alert">
+          Total belanja tidak bisa dihitung. Periksa kembali isi keranjangmu.
+        </p>
+        <ButtonLink href="/keranjang" className="mt-6">
+          Ke keranjang
+        </ButtonLink>
+      </Container>
+    );
+  }
 
   const confirm = () => {
-    if (blocked) return;
-    const firstAdd = Math.min(...lines.map((l) => l.addedAt ?? Date.now()));
-    const futurePayments = result.schedule.filter((r) => r.month >= 1).reduce((a, r) => a + r.payment, 0);
-    commit(
-      {
-        at: Date.now(),
-        lines,
-        total: basket.total,
-        method,
-        settings,
-        budgetBefore: balance,
-        balanceAfter: Math.max(0, balance - result.paidToday),
-        browseMs: Math.max(0, Date.now() - firstAdd),
-      },
-      result.paidToday,
-      futurePayments,
-    );
+    commit({ at: Date.now(), lines, total: basket.total, method, settings });
     clearCart();
-    // Routes keep their client state between visits, so start the next checkout at step one.
-    setStep(0);
     router.push("/laporan");
   };
 
   return (
-    <Container className="pt-10 md:pt-14">
-      <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-[13px] text-muted">
-            Checkout simulasi · <span className="num">{basket.count}</span> barang ·{" "}
-            <span className="num text-ink">{formatIDR(basket.total)}</span> · budget virtual{" "}
-            <span className="num text-orange-deep">{formatIDR(balance)}</span>
-          </p>
-          <h1 className="display-lg mt-2">{stepNames[step]}</h1>
-        </div>
-        <ol className="flex gap-2" aria-label="Langkah checkout">
-          {stepNames.map((s, i) => (
-            <li key={s}>
-              <button
-                type="button"
-                disabled={i > step && !canNext}
-                onClick={() => {
-                  if (i > step && !canNext) return;
-                  setStep(i);
-                }}
-                aria-current={i === step ? "step" : undefined}
-                className={cx(
-                  "flex h-9 items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold transition-colors disabled:opacity-40",
-                  i === step ? "border-ink bg-ink text-white" : i < step ? "border-line-strong bg-surface" : "border-line bg-transparent text-muted",
-                )}
-              >
-                <span className="num">{i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-                <span className="hidden sm:inline">{s}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      </div>
+    <Container className="pt-10 pb-6 md:pt-14">
+      <Link href="/keranjang" className="inline-flex items-center gap-1 text-[13px] font-semibold text-muted hover:text-ink">
+        <ChevronLeft className="h-4 w-4" /> Keranjang
+      </Link>
+      <h1 className="display-lg mt-3">Simulasi pembayaran</h1>
+      <p className="mt-2 text-[14px] text-muted">
+        <span className="num">{basket.count}</span> barang · total belanja <span className="num font-semibold text-ink">{formatIDR(basket.total)}</span>
+      </p>
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={step}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="mt-10"
-        >
-          {step === 0 ? (
-            <MethodStep
-              total={basket.total}
-              balance={balance}
-              all={all}
-              settings={settings}
-              setSettings={setSettings}
-              method={method}
-              setMethod={setMethod}
-              blocked={blocked}
-              onNext={() => canNext && setStep(1)}
-            />
-          ) : (
-            <Statement
-              basketItems={basket.items}
-              total={basket.total}
-              balance={balance}
-              result={result}
-              method={method}
-              withInterest={settings.installment.withInterest}
-              onBack={() => setStep(0)}
-              onConfirm={confirm}
-            />
-          )}
-        </motion.div>
-      </AnimatePresence>
+      <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
+        <div className="min-w-0 lg:col-span-7">
+          <MethodPicker all={all} method={method} setMethod={setMethod} settings={settings} now={now} />
+          <Options method={method} settings={settings} setSettings={setSettings} />
+          <Estimate all={all} method={method} settings={settings} now={now} />
+        </div>
+
+        <aside className="min-w-0 lg:col-span-5">
+          <div className="rounded-[var(--radius-panel)] border border-line bg-surface p-5 sm:p-6 lg:sticky lg:top-24">
+            <h2 className="font-display text-lg font-bold tracking-[-0.02em]">Ringkasan belanja</h2>
+            <ul className="mt-4 divide-y divide-line">
+              {basket.items.map(({ product, qty, subtotal }) => (
+                <li key={product.productId} className="flex items-center gap-3 py-2.5">
+                  <ProductImage product={product} size="sm" className="h-12 w-12 shrink-0 rounded-[6px]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13.5px] font-semibold">{product.productName}</p>
+                    <p className="num text-[12px] text-muted">
+                      {qty} × {formatIDR(product.price)}
+                    </p>
+                  </div>
+                  <p className="num shrink-0 text-[13.5px]">{formatIDR(subtotal)}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex items-baseline justify-between border-t border-ink pt-3">
+              <span className="text-[13.5px] font-semibold">Total belanja</span>
+              <span className="num text-[1.15rem] font-semibold">{formatIDR(basket.total)}</span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between text-[13px]">
+              <span className="text-muted">Metode</span>
+              <span className="font-semibold">{methodMeta[method].label}</span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between text-[13px]">
+              <span className="text-muted">{method === "installment" ? "Total tagihan cicilan" : method === "paylater" ? "Jumlah tagihan" : "Total pembayaran"}</span>
+              <span className="num font-semibold">{formatIDR(all[method].totalRepayment)}</span>
+            </div>
+            <Button size="lg" variant="accent" className="mt-6 w-full" onClick={confirm}>
+              Simpan hasil simulasi <ArrowRight className="h-4 w-4" />
+            </Button>
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
+              Simulasi saja. Tidak ada pembayaran sungguhan. Setelah disimpan, keranjang dikosongkan dan hasilnya tampil di halaman Hasil simulasi.
+            </p>
+          </div>
+        </aside>
+      </div>
     </Container>
   );
 }
 
-// ───────────────────────────── Step 1: method
+// ───────────────────────────── 1. Method picker
 
-function MethodStep({
-  total,
-  balance,
+function headline(m: PayMethod, all: AllScenarios, settings: SimSettings, now: number) {
+  if (m === "cash") return { value: formatIDR(all.cash.totalRepayment), sub: "dibayar hari ini" };
+  if (m === "installment") return { value: `${formatIDR(all.installment.monthly)}/bln`, sub: `${settings.installment.months} bulan` };
+  return { value: formatIDR(all.paylater.totalRepayment), sub: `jatuh tempo ${fmtDay(paylaterDueDate(now))}` };
+}
+
+function MethodPicker({
   all,
-  settings,
-  setSettings,
   method,
   setMethod,
-  blocked,
-  onNext,
+  settings,
+  now,
 }: {
-  total: number;
-  balance: number;
-  all: Record<PayMethod, ScenarioResult>;
-  settings: SimSettings;
-  setSettings: (s: SimSettings) => void;
+  all: AllScenarios;
   method: PayMethod;
   setMethod: (m: PayMethod) => void;
-  blocked: string;
-  onNext: () => void;
+  settings: SimSettings;
+  now: number;
 }) {
-  const { months, withInterest } = settings.installment;
-  const setInstallment = (patch: Partial<SimSettings["installment"]>) =>
-    setSettings({ ...settings, installment: { ...settings.installment, ...patch } });
-  const rows = comparison(total, months);
-  const selectedKey = method === "installment" ? (withInterest ? "installment-i" : "installment-0") : method;
-  const chartData = rows.map((r) => ({ name: r.label, key: r.key, pokok: r.result.principal, tambahan: r.result.extraCost }));
-  const zero = installmentFor(total, months, false);
-  const withI = installmentFor(total, months, true);
-  const [now] = useState(() => Date.now());
-  const due = paylaterDueDate(now);
-  const late = paylaterLateExample(total);
-
   return (
-    <div>
-      <BudgetBanner className="mb-8" />
-      <div className="flex items-start gap-3 rounded-[var(--radius-panel)] bg-orange-soft px-4 py-3 text-[13.5px] text-ink/85">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-orange-deep" />
-        <p>Semua pembayaran di sini virtual. Bunga dan biaya adalah asumsi simulasi, bukan tarif bank, paylater, atau pinjol mana pun.</p>
-      </div>
-
-      <div className="mt-8 grid gap-4 lg:grid-cols-3" role="radiogroup" aria-label="Metode pembayaran">
-        {/* A. Bayar langsung */}
-        <MethodCard m="cash" method={method} setMethod={setMethod} blocked={blocked && method === "cash" ? blocked : balance < total ? OVER_BUDGET : ""}>
-          <dl className="space-y-2 text-[13px]">
-            <Row label="Total harga produk" value={formatIDR(total)} strong />
-            <Row label="Budget simulasi" value={formatIDR(balance)} />
-            <Row label="Sisa budget setelah pembelian" value={formatIDR(balance - total)} tone={balance - total < 0 ? "danger" : "success"} />
-          </dl>
-        </MethodCard>
-
-        {/* B. Cicilan simulasi */}
-        <MethodCard m="installment" method={method} setMethod={setMethod}>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] text-muted">Tenor</span>
-              <Segmented
-                label="Tenor cicilan"
-                value={months}
-                onChange={(v) => {
-                  setInstallment({ months: v });
-                  setMethod("installment");
-                }}
-                options={tenors.map((t) => ({ value: t, label: `${t} bln` }))}
-              />
-            </div>
-            <div className="grid gap-2" role="radiogroup" aria-label="Skenario cicilan">
-              {[
-                { on: false, label: "Tanpa bunga", r: zero },
-                { on: true, label: "Bunga simulasi", r: withI },
-              ].map((o) => (
-                <button
-                  key={o.label}
-                  type="button"
-                  role="radio"
-                  aria-checked={withInterest === o.on}
-                  onClick={() => {
-                    setInstallment({ withInterest: o.on });
-                    setMethod("installment");
-                  }}
+    <section aria-labelledby="pilih-metode">
+      <h2 id="pilih-metode" className="text-[13px] font-semibold text-muted">
+        1. Pilih cara bayar
+      </h2>
+      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Cara bayar">
+        {methods.map((m) => {
+          const selected = m === method;
+          const h = headline(m, all, settings, now);
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={`${methodMeta[m].label}: ${h.value}, ${h.sub}`}
+              onClick={() => setMethod(m)}
+              className={cx(
+                "flex items-start justify-between gap-3 rounded-[var(--radius-panel)] border bg-surface p-4 text-left transition-[border-color,box-shadow] sm:flex-col sm:justify-start",
+                selected ? "border-ink shadow-[0_0_0_1px_var(--color-ink)]" : "border-line hover:border-line-strong",
+              )}
+            >
+              <span className="flex w-full items-center justify-between gap-2">
+                <span className="font-display text-[1.05rem] font-bold tracking-[-0.02em]">{methodMeta[m].label}</span>
+                <span
+                  aria-hidden
                   className={cx(
-                    "rounded-[var(--radius-control)] border p-2.5 text-left transition-colors",
-                    withInterest === o.on ? "border-ink bg-bg" : "border-line hover:border-line-strong",
+                    "grid h-5 w-5 shrink-0 place-items-center rounded-full border",
+                    selected ? "border-ink bg-ink text-white" : "border-line-strong",
                   )}
                 >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="text-[12.5px] font-semibold">{o.label}</span>
-                    <span className="num text-[13px]">
-                      {formatIDR(o.r.monthly)}
-                      <span className="text-muted">/bln</span>
-                    </span>
-                  </span>
-                  <span className="num mt-0.5 block text-right text-[11.5px] text-muted">total {formatIDR(o.r.totalRepayment)}</span>
-                </button>
-              ))}
-            </div>
-            <dl className="space-y-2 text-[13px]">
-              <Row label="Harga awal" value={formatIDR(total)} />
-              <Row label="Bunga" value={formatIDR(all.installment.totalInterest)} tone={all.installment.totalInterest ? "danger" : undefined} />
-              <Row label="Biaya tambahan" value={formatIDR(all.installment.totalFees)} tone={all.installment.totalFees ? "danger" : undefined} />
-              <Row label="Total pembayaran" value={formatIDR(all.installment.totalRepayment)} strong />
-              <Row label="Pembayaran per bulan" value={`${formatIDR(all.installment.monthly)} × ${months}`} />
-            </dl>
-            <p className="text-[12px] text-muted">
-              {withInterest
-                ? `Asumsi: bunga flat ${ASSUMPTIONS.installmentFlatPctPerMonth}% per bulan dari harga awal, plus biaya admin ${ASSUMPTIONS.installmentAdminPct}% sekali di bulan pertama.`
-                : "Tanpa bunga dan tanpa biaya: total sama dengan harga awal, hanya dibagi per bulan."}
-            </p>
-          </div>
-        </MethodCard>
-
-        {/* C. Paylater simulasi */}
-        <MethodCard m="paylater" method={method} setMethod={setMethod}>
-          <dl className="space-y-2 text-[13px]">
-            <Row label="Total tagihan" value={formatIDR(total)} />
-            <Row label="Jatuh tempo simulasi" value={formatDate(due.toISOString())} />
-            <Row label={`Biaya layanan simulasi (${ASSUMPTIONS.paylaterFeePct}%)`} value={formatIDR(all.paylater.totalFees + all.paylater.totalInterest)} tone="danger" />
-            <Row label="Total yang harus dibayar" value={formatIDR(all.paylater.totalRepayment)} strong />
-            <Row label={`Kalau telat ${late.days} hari`} value={`+${formatIDR(late.fee)}`} tone="danger" />
-          </dl>
-          <p className="mt-3 text-[13px] font-semibold">Bayar nanti bukan berarti gratis. Kamu hanya menunda kewajiban pembayaran.</p>
-          <p className="mt-1 text-[12px] text-muted">
-            Asumsi: biaya {ASSUMPTIONS.paylaterFeePct}% dan denda {formatPct(ASSUMPTIONS.paylaterLateFeePctPerDay, 1)} per hari, hipotetis.
-          </p>
-        </MethodCard>
+                  {selected ? <Check className="h-3 w-3" /> : null}
+                </span>
+              </span>
+              <span className="shrink-0 text-right sm:mt-3 sm:text-left">
+                <span className="num block text-[14px] font-semibold">{h.value}</span>
+                <span className="block text-[12px] text-muted">{h.sub}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
-
-      <div className="mt-12 grid gap-10 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          <h2 className="display-sm">Barangnya sama. Totalnya berbeda.</h2>
-          <p className="mt-2 text-[14px] text-muted">Abu-abu: harga barang. Oranye: bunga dan biaya tambahan.</p>
-          <div className="mt-6 h-[240px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }} barCategoryGap={12}>
-                <CartesianGrid horizontal={false} stroke="#EAE7E1" />
-                <XAxis
-                  type="number"
-                  tickCount={4}
-                  minTickGap={28}
-                  interval="preserveStartEnd"
-                  tickFormatter={(v) => formatIDRCompact(v)}
-                  tick={{ fontSize: 11, fill: "#77736E", fontFamily: "var(--font-mono)" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis type="category" dataKey="name" width={128} tick={{ fontSize: 11.5, fill: "#242424" }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  cursor={{ fill: "rgba(36,36,36,0.04)" }}
-                  formatter={(v, n) => [formatIDR(Number(v)), n === "pokok" ? "Harga barang" : "Bunga & biaya"]}
-                  contentStyle={{ borderRadius: 8, border: "1px solid #EAE7E1", fontSize: 12 }}
-                />
-                <Bar dataKey="pokok" stackId="a" isAnimationActive={false}>
-                  {chartData.map((d) => (
-                    <Cell key={d.key} fill={d.key === selectedKey ? "#242424" : "#D9D5CD"} />
-                  ))}
-                </Bar>
-                <Bar dataKey="tambahan" stackId="a" fill="#F47745" radius={[0, 4, 4, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="lg:col-span-5">
-          <div className="rounded-[var(--radius-panel)] border border-line bg-surface p-6">
-            <p className="text-[13px] text-muted">Pilihanmu</p>
-            <p className="font-display mt-1 text-2xl font-bold tracking-[-0.02em]">{methodMeta[method].label}</p>
-            <p className="mt-4 text-[13px] text-muted">Total yang akan kamu bayar</p>
-            <CountUp value={all[method].totalRepayment} className="block text-[1.9rem] font-medium tracking-[-0.03em]" duration={0.6} />
-            {all[method].extraCost > 0 ? (
-              <p className="num mt-1 text-[13px] text-danger">+{formatIDR(all[method].extraCost)} dari harga barang</p>
-            ) : (
-              <p className="mt-1 text-[13px] text-success">Tanpa biaya tambahan</p>
-            )}
-            {blocked ? (
-              <div className="mt-5 rounded-[var(--radius-control)] bg-danger-soft px-3.5 py-3 text-[13px] text-[#9b3a31]" role="status">
-                <p className="font-semibold">{blocked}</p>
-                <p className="mt-1">Kurangi barang atau atur budget. Cicilan dan paylater tetap bisa disimulasikan, tapi tagihannya ikut ke bulan berikutnya.</p>
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  <OpenBudgetButton className="h-9 px-3 text-[13px]">Atur Budget</OpenBudgetButton>
-                  <ButtonLink href="/keranjang" variant="ghost" size="sm">
-                    Ubah keranjang
-                  </ButtonLink>
-                </div>
-              </div>
-            ) : null}
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button size="lg" onClick={onNext} disabled={Boolean(blocked)}>
-                Lihat tagihannya
-              </Button>
-              <ButtonLink href="/keranjang" size="lg" variant="ghost">
-                <ChevronLeft className="h-4 w-4" /> Keranjang
-              </ButtonLink>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    </section>
   );
 }
 
-function MethodCard({
-  m,
-  method,
-  setMethod,
-  blocked,
-  children,
+// ───────────────────────────── 2. Options for the chosen method
+
+function OptionGroup<T extends number>({
+  label,
+  options,
+  value,
+  onChange,
 }: {
-  m: PayMethod;
-  method: PayMethod;
-  setMethod: (m: PayMethod) => void;
-  blocked?: string;
-  children: React.ReactNode;
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
 }) {
-  const selected = method === m;
   return (
-    <div
-      className={cx(
-        "flex flex-col rounded-[var(--radius-panel)] border bg-surface p-5 transition-[border-color,box-shadow]",
-        selected ? (blocked ? "border-danger shadow-[0_0_0_1px_var(--color-danger)]" : "border-ink shadow-[0_0_0_1px_var(--color-ink)]") : "border-line",
-      )}
-    >
-      <button type="button" role="radio" aria-checked={selected} onClick={() => setMethod(m)} className="flex items-start justify-between gap-3 text-left">
-        <span>
-          <span className="font-display block text-lg font-bold tracking-[-0.02em]">{methodMeta[m].label}</span>
-          <span className="mt-0.5 block text-[12.5px] text-muted">{methodMeta[m].line}</span>
-        </span>
-        <span
-          className={cx("mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full border", selected ? "border-ink bg-ink text-white" : "border-line-strong")}
-          aria-hidden
-        >
-          {selected ? <Check className="h-3 w-3" /> : null}
-        </span>
-      </button>
-      <div className="mt-5 border-t border-line pt-4">{children}</div>
-      {blocked ? <p className="mt-4 text-[12.5px] font-semibold text-danger">{blocked}</p> : null}
+    <div>
+      <p className="text-[13px] font-semibold">{label}</p>
+      <div role="radiogroup" aria-label={label} className="mt-2 grid grid-cols-3 gap-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              "num h-11 rounded-[var(--radius-control)] border text-[13.5px] font-semibold transition-colors",
+              o.value === value ? "border-ink bg-ink text-white" : "border-line-strong bg-surface text-ink hover:border-ink",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-function Row({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: "danger" | "success" }) {
+function Options({ method, settings, setSettings }: { method: PayMethod; settings: SimSettings; setSettings: (s: SimSettings) => void }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-muted">{label}</dt>
-      <dd className={cx("num text-right", strong && "font-semibold text-ink", tone === "danger" && "text-danger", tone === "success" && "text-success")}>
+    <section aria-labelledby="atur-pilihan" className="mt-8">
+      <h2 id="atur-pilihan" className="text-[13px] font-semibold text-muted">
+        2. Atur pilihan
+      </h2>
+      <div className="mt-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 sm:p-5">
+        {method === "cash" ? (
+          <p className="text-[14px] text-ink/80">Tidak ada yang perlu diatur. Seluruh total dibayar sekali, hari ini.</p>
+        ) : method === "installment" ? (
+          <div className="grid gap-5 sm:grid-cols-2">
+            <OptionGroup
+              label="Tenor"
+              value={settings.installment.months}
+              options={tenors.map((t) => ({ value: t, label: `${t} bulan` }))}
+              onChange={(months) => setSettings({ ...settings, installment: { ...settings.installment, months } })}
+            />
+            <OptionGroup
+              label="Bunga simulasi per bulan"
+              value={settings.installment.ratePct}
+              options={interestRates.map((r) => ({ value: r, label: `${r}%` }))}
+              onChange={(ratePct) => setSettings({ ...settings, installment: { ...settings.installment, ratePct } })}
+            />
+          </div>
+        ) : (
+          <OptionGroup
+            label="Asumsi biaya tambahan"
+            value={settings.paylater.feePct}
+            options={paylaterFees.map((f) => ({ value: f, label: f === 0 ? "Tanpa biaya" : `${f}%` }))}
+            onChange={(feePct) => setSettings({ ...settings, paylater: { feePct } })}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+// ───────────────────────────── 3. Estimate
+
+function Line({ label, value, tone, strong }: { label: string; value: string; tone?: "danger" | "muted"; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2">
+      <dt className="text-[13.5px] text-muted">{label}</dt>
+      <dd className={cx("num text-right text-[14px]", strong && "font-semibold text-ink", tone === "danger" && "text-danger", tone === "muted" && "text-muted")}>
         {value}
       </dd>
     </div>
   );
 }
 
-// ───────────────────────────── Step 2: statement (bill generator)
-
-function Statement({
-  basketItems,
-  total,
-  balance,
-  result,
-  method,
-  withInterest,
-  onBack,
-  onConfirm,
-}: {
-  basketItems: ReturnType<typeof toBasket>["items"];
-  total: number;
-  balance: number;
-  result: ScenarioResult;
-  method: PayMethod;
-  withInterest: boolean;
-  onBack: () => void;
-  onConfirm: () => void;
-}) {
-  const now = new Date();
-  const futurePayments = result.schedule.filter((r) => r.month >= 1).reduce((a, r) => a + r.payment, 0);
-  const line = statementLines[(basketItems.length + result.months) % statementLines.length];
-  const [showAll, setShowAll] = useState(false);
-  const rows = showAll ? result.schedule : result.schedule.slice(0, 6);
+function Estimate({ all, method, settings, now }: { all: AllScenarios; method: PayMethod; settings: SimSettings; now: number }) {
+  const r = all[method];
+  const { months, ratePct } = settings.installment;
+  const feePct = settings.paylater.feePct;
   const due = paylaterDueDate(now);
-  const label = (m: number) => (m === 0 ? "Hari ini" : method === "paylater" ? formatDate(due.toISOString()) : monthLabel(now, m));
-  const extraLabel = method === "paylater" ? "Biaya layanan" : "Bunga";
+  const last = r.schedule.at(-1);
+  const uneven = method === "installment" && last && last.payment !== r.monthly;
+
+  const big =
+    method === "cash"
+      ? { label: "Total pembayaran", value: formatIDR(r.totalRepayment), sub: "Lunas hari ini" }
+      : method === "installment"
+        ? { label: "Cicilan per bulan", value: formatIDR(r.monthly), sub: `selama ${months} bulan` }
+        : { label: "Jumlah tagihan", value: formatIDR(r.totalRepayment), sub: `jatuh tempo ${fmtDay(due)}` };
 
   return (
-    <div className="grid gap-12 lg:grid-cols-12">
-      <div className="lg:col-span-7">
-        <p className="font-display text-[1.6rem] font-bold leading-tight tracking-[-0.03em]">
-          {method === "cash"
-            ? "Lunas di depan. Tidak ada tagihan yang menunggumu."
-            : method === "paylater"
-              ? "Bayar nanti bukan berarti gratis. Kamu hanya menunda kewajiban pembayaran."
-              : line}
-        </p>
+    <section aria-labelledby="estimasi" className="mt-8">
+      <h2 id="estimasi" className="text-[13px] font-semibold text-muted">
+        3. Estimasi
+      </h2>
+      <div className="mt-3 rounded-[var(--radius-panel)] border border-ink bg-surface p-5 sm:p-6" aria-live="polite">
+        <p className="text-[13px] text-muted">{big.label}</p>
+        <p className="num mt-1 text-[clamp(1.9rem,6vw,2.6rem)] font-medium leading-none tracking-[-0.03em]">{big.value}</p>
+        <p className="mt-2 text-[13px] text-muted">{big.sub}</p>
 
-        <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-panel)] border border-line bg-line sm:grid-cols-4">
-          {[
-            ["Total belanja", formatIDR(total)],
-            [extraLabel, formatIDR(result.totalInterest)],
-            ["Biaya admin & lain", formatIDR(result.totalFees)],
-            ["Total pembayaran", formatIDR(result.totalRepayment)],
-          ].map(([k, v], i) => (
-            <div key={k} className="bg-surface p-4">
-              <dt className="text-[12px] text-muted">{k}</dt>
-              <dd className={cx("num mt-1 text-[15px] font-medium", i === 3 && result.extraCost > 0 && "text-danger")}>{v}</dd>
-            </div>
-          ))}
+        <dl className="mt-5 divide-y divide-line border-t border-line">
+          <Line label="Harga barang" value={formatIDR(r.principal)} />
+          {method === "cash" ? (
+            <>
+              <Line label="Biaya tambahan" value={formatIDR(0)} tone="muted" />
+              <Line label="Tagihan setelah hari ini" value={formatIDR(0)} tone="muted" />
+            </>
+          ) : method === "installment" ? (
+            <>
+              <Line label={`Total bunga (${ratePct}% × ${months} bulan)`} value={formatIDR(r.totalInterest)} tone={r.totalInterest ? "danger" : "muted"} />
+              <Line label="Total tagihan" value={formatIDR(r.totalRepayment)} strong />
+            </>
+          ) : (
+            <>
+              <Line label={`Biaya tambahan (${feePct}%)`} value={formatIDR(r.totalFees)} tone={r.totalFees ? "danger" : "muted"} />
+              <Line label="Dibayar hari ini" value={formatIDR(0)} tone="muted" />
+              <Line label={`Jatuh tempo (${PAYLATER_DUE_DAYS} hari lagi)`} value={fmtDay(due)} />
+              <Line label="Total tagihan" value={formatIDR(r.totalRepayment)} strong />
+            </>
+          )}
         </dl>
 
-        {result.schedule.length ? (
-          <div className="mt-10">
-            <h2 className="display-sm">Jadwal pembayaran</h2>
-            <div className="mt-4 overflow-x-auto">
-              <table className="num w-full min-w-[560px] text-[13px]">
-                <thead>
-                  <tr className="border-b border-line text-left text-[11.5px] text-muted">
-                    <th className="py-2 pr-3 font-medium">{method === "paylater" ? "Jatuh tempo" : "Bulan"}</th>
-                    <th className="py-2 pr-3 text-right font-medium">Pokok</th>
-                    <th className="py-2 pr-3 text-right font-medium">{extraLabel}</th>
-                    <th className="py-2 pr-3 text-right font-medium">Biaya</th>
-                    <th className="py-2 pr-3 text-right font-medium">Bayar</th>
-                    <th className="py-2 text-right font-medium">Sisa utang</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.month} className="border-b border-line/70">
-                      <td className="py-2 pr-3">{label(r.month)}</td>
-                      <td className="py-2 pr-3 text-right">{formatIDR(r.principal)}</td>
-                      <td className="py-2 pr-3 text-right">{formatIDR(r.interest)}</td>
-                      <td className="py-2 pr-3 text-right">{formatIDR(r.fee)}</td>
-                      <td className="py-2 pr-3 text-right font-semibold">{formatIDR(r.payment)}</td>
-                      <td className="py-2 text-right text-muted">{formatIDR(r.balance)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {result.schedule.length > 6 ? (
-              <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-3 text-[13px] font-semibold link-underline">
-                {showAll ? "Ringkas jadwal" : `Tampilkan semua ${result.schedule.length} bulan`}
-              </button>
+        {method === "installment" ? (
+          <p className="num mt-4 rounded-[var(--radius-control)] bg-bg px-3.5 py-3 text-[12.5px] leading-relaxed text-ink/80">
+            Bunga = {formatIDR(r.principal)} × {ratePct}% × {months} = {formatIDR(r.totalInterest)}
+            <br />
+            Cicilan = ({formatIDR(r.principal)} + {formatIDR(r.totalInterest)}) ÷ {months} = {formatIDR(r.monthly)}
+            {uneven ? (
+              <>
+                <br />
+                <span className="text-muted">Pembayaran terakhir {formatIDR(last!.payment)} karena pembulatan rupiah.</span>
+              </>
             ) : null}
-          </div>
-        ) : null}
-
-        <div className="mt-10 flex flex-wrap gap-3">
-          <Button size="lg" variant="accent" onClick={onConfirm}>
-            Konfirmasi checkout (simulasi)
-          </Button>
-          <Button size="lg" variant="ghost" onClick={onBack}>
-            <ChevronLeft className="h-4 w-4" /> Ganti cara bayar
-          </Button>
-        </div>
-        <p className="mt-3 max-w-lg text-[12.5px] text-muted">
-          Tidak ada uang yang berpindah. Setelah konfirmasi, keranjang dikosongkan dan laporanmu muncul.
-        </p>
-      </div>
-
-      <aside className="lg:col-span-5">
-        <Struk
-          title="TAGIHAN SIMULASI"
-          subtitle={`${methodMeta[method].short}${method === "installment" ? (withInterest ? " (bunga simulasi)" : " (0%)") : ""} · ${now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}`}
-          footer={
-            <div className="space-y-1 text-[11.5px] text-muted">
-              <p>Asumsi bunga dan biaya: pengaturan simulasi, bukan tarif penyedia nyata.</p>
-              <p>Budget virtual sebelum: {formatIDR(balance)}. Setelah checkout: {formatIDR(Math.max(0, balance - result.paidToday))}.</p>
-              <p>Transaksi virtual. Tidak ada pembayaran sungguhan.</p>
-            </div>
-          }
-        >
-          <div className="space-y-1.5">
-            <StrukRow label="Total belanja" value={formatIDR(total)} />
-            <StrukRow label="Pokok" value={formatIDR(result.principal)} />
-            <StrukRow label={`${extraLabel} hipotetis`} value={formatIDR(result.totalInterest)} tone={result.totalInterest ? "danger" : undefined} />
-            <StrukRow label="Biaya admin" value={formatIDR(result.totalFees)} tone={result.totalFees ? "danger" : undefined} />
-            <StrukRow label="Dibayar hari ini" value={formatIDR(result.paidToday)} />
-            {method === "paylater" ? (
-              <StrukRow label="Jatuh tempo" value={formatDate(due.toISOString())} />
-            ) : (
-              <StrukRow label="Cicilan per bulan" value={method === "cash" ? "–" : `${formatIDR(result.monthly)} × ${result.months}`} />
-            )}
-          </div>
-          <hr className="struk-rule my-4" />
-          <StrukRow label="TOTAL BAYAR" value={formatIDR(result.totalRepayment)} strong />
-          <StrukRow label="Sisa tagihan" value={formatIDR(futurePayments)} tone={futurePayments ? "danger" : "success"} sub="setelah hari ini" />
-        </Struk>
-        {method !== "cash" ? (
-          <p className="mt-4 text-center text-[12px] text-muted">
-            <Link href={method === "paylater" ? "/edukasi#paylater" : "/edukasi#cicilan"} className="link-underline">
-              {method === "paylater" ? "Apa yang perlu dipikirkan sebelum bayar nanti?" : "Apa yang perlu dipikirkan sebelum mencicil?"}
-            </Link>
           </p>
         ) : null}
-      </aside>
-    </div>
+
+        <p className="mt-4 flex items-start gap-2 text-[13.5px] font-semibold">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-orange-deep" aria-hidden />
+          <span>{methodMeta[method].line}</span>
+        </p>
+
+        {method === "installment" && r.schedule.length ? (
+          <details className="group mt-4 border-t border-line pt-3">
+            <summary className="cursor-pointer list-none text-[13px] font-semibold link-underline [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">Lihat jadwal {months} bulan</span>
+              <span className="hidden group-open:inline">Sembunyikan jadwal</span>
+            </summary>
+            <ol className="num mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-3">
+              {r.schedule.map((row) => (
+                <li key={row.month} className="flex justify-between gap-2">
+                  <span className="text-muted">{monthLabel(new Date(now), row.month)}</span>
+                  <span>{formatIDR(row.payment)}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
+      </div>
+      <p className="mt-3 text-[12px] text-muted">
+        Bunga dan biaya adalah asumsi simulasi, bukan tarif bank, paylater, atau penyedia mana pun.{" "}
+        {method !== "cash" ? (
+          <Link href={method === "paylater" ? "/edukasi#paylater" : "/edukasi#cicilan"} className="link-underline">
+            Pelajari {method === "paylater" ? "paylater" : "cicilan"}
+          </Link>
+        ) : null}
+      </p>
+    </section>
   );
 }

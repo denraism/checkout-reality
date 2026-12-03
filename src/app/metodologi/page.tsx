@@ -36,8 +36,14 @@ export default function MethodologyPage() {
           </p>
           <p>
             Beberapa harga lebih tua dari tanggal cek, misalnya harga peluncuran. Untuk barang seperti itu kolom “Data sumber”
-            menunjukkan tanggal yang disebut sumbernya. Bunga, biaya admin, dan denda di simulator adalah asumsi, bukan tarif
-            penyedia mana pun.
+            menunjukkan tanggal yang disebut sumbernya.
+          </p>
+          <p id="rumus">
+            <strong>Rumus simulasi pembayaran.</strong> Cicilan memakai bunga flat: total bunga = harga barang × bunga per bulan ×
+            jumlah bulan, lalu cicilan per bulan = (harga barang + total bunga) ÷ jumlah bulan. Tenor 3, 6, atau 12 bulan; bunga
+            0%, 1%, atau 2% per bulan. Paylater menjadi satu tagihan sebesar total belanja ditambah biaya 0%, 3%, atau 5%, jatuh
+            tempo 30 hari kemudian. Angka dibulatkan ke rupiah; selisih pembulatan masuk ke pembayaran terakhir. Bunga dan biaya
+            ini asumsi simulasi, bukan tarif bank, paylater, atau penyedia mana pun.
           </p>
           <p>
             Foto produk: {withImage} dari {products.length} produk memakai foto dari situs resmi merek atau peritel yang

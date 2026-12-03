@@ -5,16 +5,15 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
-import type { CategoryId, NeedLevel, Product } from "@/lib/types";
+import type { CategoryId, Product } from "@/lib/types";
 import { products, brands } from "@/lib/data/products";
-import { categories, collections, needLabel } from "@/lib/data/catalog";
+import { categories } from "@/lib/data/catalog";
 import { formatIDR, formatIDRCompact, parseIDR } from "@/lib/finance/format";
 import { ProductCard } from "./product-card";
 import { CategoryRail } from "./category-tiles";
-import { BudgetBanner } from "./budget";
 import { Button, Container, cx, inputClass } from "./ui";
 
-type Sort = "rekomendasi" | "termurah" | "termahal" | "nama" | "gengsi";
+type Sort = "rekomendasi" | "termurah" | "termahal" | "nama";
 
 const priceBuckets = [
   { id: "lt500", label: "< Rp500 rb", min: 0, max: 500_000 },
@@ -28,23 +27,18 @@ interface Filters {
   q: string;
   cats: CategoryId[];
   brands: string[];
-  needs: NeedLevel[];
   min: number;
   max: number;
-  collection: string | null;
   hideSoldOut: boolean;
 }
 
-const empty: Filters = { q: "", cats: [], brands: [], needs: [], min: 0, max: 0, collection: null, hideSoldOut: false };
+const empty: Filters = { q: "", cats: [], brands: [], min: 0, max: 0, hideSoldOut: false };
 
 function applyFilters(list: Product[], f: Filters, sort: Sort) {
   const q = f.q.trim().toLowerCase();
-  const coll = f.collection ? collections.find((c) => c.id === f.collection) : null;
   const out = list.filter((p) => {
-    if (coll && !coll.ids.includes(p.productId)) return false;
     if (f.cats.length && !f.cats.includes(p.category)) return false;
     if (f.brands.length && !f.brands.includes(p.brand)) return false;
-    if (f.needs.length && !f.needs.includes(p.need)) return false;
     if (f.hideSoldOut && p.availability === "out_of_stock") return false;
     const hi = p.priceMax ?? p.price;
     if (f.min > 0 && hi < f.min) return false;
@@ -55,8 +49,6 @@ function applyFilters(list: Product[], f: Filters, sort: Sort) {
     }
     return true;
   });
-  const gengsi = (p: Product) =>
-    (p.badges.includes("GENGSI LEVEL 99") ? 3 : 0) + (p.badges.includes("STATUS SYMBOL") ? 2 : 0) + p.price / 1e9;
   switch (sort) {
     case "termurah":
       return out.sort((a, b) => a.price - b.price);
@@ -64,10 +56,8 @@ function applyFilters(list: Product[], f: Filters, sort: Sort) {
       return out.sort((a, b) => (b.priceMax ?? b.price) - (a.priceMax ?? a.price));
     case "nama":
       return out.sort((a, b) => `${a.brand} ${a.productName}`.localeCompare(`${b.brand} ${b.productName}`, "id"));
-    case "gengsi":
-      return out.sort((a, b) => gengsi(b) - gengsi(a));
     default:
-      return coll ? out.sort((a, b) => coll.ids.indexOf(a.productId) - coll.ids.indexOf(b.productId)) : out;
+      return out;
   }
 }
 
@@ -78,7 +68,6 @@ export function Marketplace() {
   const [f, setF] = useState<Filters>(() => ({
     ...empty,
     cats: (params.get("kategori")?.split(",").filter((c) => categories.some((x) => x.id === c)) as CategoryId[]) ?? [],
-    collection: collections.some((c) => c.id === params.get("koleksi")) ? params.get("koleksi") : null,
     q: params.get("q") ?? "",
   }));
   const [sort, setSort] = useState<Sort>("rekomendasi");
@@ -90,11 +79,10 @@ export function Marketplace() {
   useEffect(() => {
     const sp = new URLSearchParams();
     if (f.cats.length) sp.set("kategori", f.cats.join(","));
-    if (f.collection) sp.set("koleksi", f.collection);
     if (deferredQ) sp.set("q", deferredQ);
     const qs = sp.toString();
     window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
-  }, [f.cats, f.collection, deferredQ]);
+  }, [f.cats, deferredQ]);
 
   useEffect(() => {
     document.body.style.overflow = sheet ? "hidden" : "";
@@ -103,18 +91,16 @@ export function Marketplace() {
     };
   }, [sheet]);
 
-  const activeCount =
-    f.cats.length + f.brands.length + f.needs.length + (f.min || f.max ? 1 : 0) + (f.hideSoldOut ? 1 : 0);
-  const activeCollection = collections.find((c) => c.id === f.collection);
+  const activeCount = f.cats.length + f.brands.length + (f.min || f.max ? 1 : 0) + (f.hideSoldOut ? 1 : 0);
 
   return (
     <>
       <Container className="pt-10 md:pt-14">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="display-lg">Flex Marketplace</h1>
+            <h1 className="display-lg">Marketplace</h1>
             <p className="mt-3 max-w-xl text-[15px] text-muted">
-              {products.length} produk asli dengan harga referensi Indonesia. Belanjanya simulasi, godaannya asli.
+              {products.length} produk dengan harga referensi Indonesia. Pilih barang, lalu lihat estimasi cicilan atau tagihannya.
             </p>
           </div>
           <div className="relative w-full lg:w-[380px]">
@@ -130,47 +116,6 @@ export function Marketplace() {
           </div>
         </div>
 
-        <BudgetBanner className="mt-8" />
-
-        {/* Collections */}
-        <div className="no-scrollbar -mx-4 mt-8 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
-          <button
-            type="button"
-            onClick={() => setF({ ...f, collection: null })}
-            className={cx(
-              "h-9 shrink-0 rounded-full border px-4 text-[12.5px] font-semibold",
-              !f.collection ? "border-ink bg-ink text-white" : "border-line-strong bg-surface hover:border-ink",
-            )}
-          >
-            Semua produk
-          </button>
-          {collections.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setF({ ...f, collection: f.collection === c.id ? null : c.id })}
-              className={cx(
-                "num h-9 shrink-0 rounded-full border px-4 text-[11.5px] font-medium tracking-[0.02em]",
-                f.collection === c.id ? "border-orange bg-orange text-white" : "border-line-strong bg-surface hover:border-ink",
-              )}
-            >
-              {c.title}
-            </button>
-          ))}
-        </div>
-        <AnimatePresence mode="wait">
-          {activeCollection ? (
-            <motion.p
-              key={activeCollection.id}
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="mt-3 text-[14px] text-muted"
-            >
-              {activeCollection.line}
-            </motion.p>
-          ) : null}
-        </AnimatePresence>
         <div className="mt-8">
           <CategoryRail
             active={f.cats}
@@ -210,7 +155,6 @@ export function Marketplace() {
                 <option value="termurah">Harga terendah</option>
                 <option value="termahal">Harga tertinggi</option>
                 <option value="nama">Nama A–Z</option>
-                <option value="gengsi">Paling gengsi</option>
               </select>
             </div>
           </div>
@@ -218,7 +162,7 @@ export function Marketplace() {
           {list.length === 0 ? (
             <div className="py-24 text-center">
               <p className="display-sm">Tidak ada barang yang cocok.</p>
-              <p className="mt-2 text-muted">Dompetmu mengucapkan terima kasih. Coba longgarkan filternya.</p>
+              <p className="mt-2 text-muted">Coba kata kunci lain atau longgarkan filternya.</p>
               <Button variant="outline" className="mt-6" onClick={() => setF(empty)}>
                 Hapus semua filter
               </Button>
@@ -265,7 +209,7 @@ export function Marketplace() {
               </div>
               <FilterPanel f={f} setF={setF} />
               <div className="fixed inset-x-0 bottom-0 flex gap-2 border-t border-line bg-bg p-4">
-                <Button variant="outline" className="flex-1" onClick={() => setF({ ...empty, q: f.q, collection: f.collection })}>
+                <Button variant="outline" className="flex-1" onClick={() => setF({ ...empty, q: f.q })}>
                   Reset
                 </Button>
                 <Button className="flex-1" onClick={() => setSheet(false)}>
@@ -369,29 +313,10 @@ function FilterPanel({ f, setF }: { f: Filters; setF: (f: Filters) => void }) {
           />
         </div>
         {f.min && f.max && f.min > f.max ? (
-          <p className="mt-2 text-[12px] text-danger">Harga minimum lebih besar dari maksimum. Mimpi boleh, logika jangan.</p>
+          <p className="mt-2 text-[12px] text-danger">Harga minimum lebih besar dari maksimum.</p>
         ) : f.max ? (
           <p className="mt-2 text-[12px] text-muted">Sampai {formatIDRCompact(f.max)}</p>
         ) : null}
-      </fieldset>
-
-      <fieldset>
-        <legend className="mb-3 text-[13px] font-semibold">Kebutuhan atau keinginan</legend>
-        <ul className="space-y-1.5">
-          {(Object.keys(needLabel) as NeedLevel[]).map((n) => (
-            <li key={n}>
-              <label className="flex cursor-pointer items-center gap-2.5 py-0.5">
-                <input
-                  type="checkbox"
-                  checked={f.needs.includes(n)}
-                  onChange={() => setF({ ...f, needs: toggle(f.needs, n) })}
-                  className="h-4 w-4 accent-[var(--color-orange)]"
-                />
-                {needLabel[n]}
-              </label>
-            </li>
-          ))}
-        </ul>
       </fieldset>
 
       <fieldset>

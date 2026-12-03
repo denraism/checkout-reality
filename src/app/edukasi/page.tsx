@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { HighlightWidget, ResettingTimer, TopicNav } from "@/components/education";
-import { RealityNote } from "@/components/reality-note";
 import { PancasilaSection } from "@/components/pancasila";
 import { ButtonLink, Container } from "@/components/ui";
 import { TopicArt } from "@/components/illustrations";
-import { topics } from "@/lib/data/topics";
+import { topics, type Reflection } from "@/lib/data/topics";
 import { COFFEE_REFERENCE } from "@/lib/data/products";
-import { ASSUMPTIONS, installmentFor, paylaterFor, paylaterLateExample } from "@/lib/finance/scenarios";
+import { PAYLATER_DUE_DAYS, installmentFor, paylaterFor } from "@/lib/finance/scenarios";
 import { formatIDR } from "@/lib/finance/format";
 
 export const metadata: Metadata = {
@@ -32,10 +31,31 @@ function Example({ title, rows, note }: { title: string; rows: [string, string, 
   );
 }
 
-const zero = installmentFor(3_000_000, 3, false);
-const withI = installmentFor(3_000_000, 3, true);
-const pl = paylaterFor(1_000_000);
-const late = paylaterLateExample(1_000_000);
+/** Static reflection card: situation, questions to ask yourself, explanation, takeaway. */
+function ReflectionCard({ r }: { r: Reflection }) {
+  return (
+    <article className="border-t border-ink pt-4">
+      <p className="text-[12.5px] font-semibold text-orange-deep">Situasi</p>
+      <p className="font-display mt-1 text-[1.25rem] font-bold leading-snug tracking-[-0.02em]">{r.situasi}</p>
+      <p className="mt-6 text-[12.5px] font-semibold text-orange-deep">Tanya dirimu</p>
+      <ul className="mt-2 space-y-2">
+        {r.pertanyaan.map((p) => (
+          <li key={p.q} className="flex gap-2.5 text-[15px] leading-snug">
+            <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-orange" />
+            {p.q}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-6 text-[12.5px] font-semibold text-orange-deep">Penjelasan</p>
+      <p className="mt-1 text-[15px] leading-relaxed text-ink/80">{r.penjelasan}</p>
+      <p className="mt-6 rounded-[var(--radius-control)] bg-orange-soft px-4 py-3 text-[14.5px] font-semibold leading-snug">{r.pelajaran}</p>
+    </article>
+  );
+}
+
+const zero = installmentFor(3_000_000, 3, 0);
+const withI = installmentFor(3_000_000, 3, 2);
+const pl = paylaterFor(1_000_000, 3);
 
 const extras: Record<string, ReactNode> = {
   fomo: <ResettingTimer />,
@@ -44,12 +64,13 @@ const extras: Record<string, ReactNode> = {
     <Example
       title="Contoh: Rp3.000.000, cicilan 3 bulan"
       rows={[
-        ["Tanpa bunga, per bulan", formatIDR(zero.monthly)],
-        ["Tanpa bunga, total", formatIDR(zero.totalRepayment)],
-        ["Bunga simulasi, per bulan", formatIDR(withI.monthly)],
-        ["Bunga simulasi, total", formatIDR(withI.totalRepayment), true],
+        ["Bunga 0%, per bulan", formatIDR(zero.monthly)],
+        ["Bunga 0%, total", formatIDR(zero.totalRepayment)],
+        ["Bunga 2%/bulan, total bunga", formatIDR(withI.totalInterest), true],
+        ["Bunga 2%/bulan, per bulan", formatIDR(withI.monthly)],
+        ["Bunga 2%/bulan, total", formatIDR(withI.totalRepayment), true],
       ]}
-      note={`Asumsi hipotetis: bunga flat ${ASSUMPTIONS.installmentFlatPctPerMonth}% per bulan dan biaya admin ${ASSUMPTIONS.installmentAdminPct}%. Bukan tarif penyedia mana pun.`}
+      note="Rumus flat: bunga = harga × bunga per bulan × jumlah bulan, lalu cicilan = (harga + bunga) ÷ jumlah bulan. Angka bunga adalah asumsi simulasi, bukan tarif penyedia mana pun."
     />
   ),
   paylater: (
@@ -57,10 +78,10 @@ const extras: Record<string, ReactNode> = {
       title="Contoh: belanja Rp1.000.000, bayar nanti"
       rows={[
         ["Dibayar hari ini", formatIDR(0)],
-        [`Tagihan ${ASSUMPTIONS.paylaterDueDays} hari lagi`, formatIDR(pl.totalRepayment), true],
-        [`Kalau telat ${late.days} hari`, `+${formatIDR(late.fee)}`, true],
+        ["Biaya tambahan simulasi (3%)", formatIDR(pl.totalFees), true],
+        [`Tagihan ${PAYLATER_DUE_DAYS} hari lagi`, formatIDR(pl.totalRepayment), true],
       ]}
-      note={`Asumsi hipotetis: biaya ${ASSUMPTIONS.paylaterFeePct}% dan denda ${String(ASSUMPTIONS.paylaterLateFeePctPerDay).replace(".", ",")}% per hari. Bukan tarif penyedia mana pun.`}
+      note="Pembayaran hanya ditunda. Tagihannya harus dilunasi penuh saat jatuh tempo. Biaya 3% adalah asumsi simulasi, bukan tarif penyedia mana pun."
     />
   ),
   kebiasaan: (
@@ -105,7 +126,7 @@ export default function EducationPage() {
                 {extras[t.id] ? <div className="mt-2 lg:max-w-md">{extras[t.id]}</div> : null}
               </div>
               <div className="lg:col-span-7">
-                <RealityNote scope="edukasi" insights={[t.insight]} />
+                <ReflectionCard r={t.insight} />
               </div>
             </Container>
           </section>

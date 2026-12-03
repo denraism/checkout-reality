@@ -1,17 +1,23 @@
-import type { Insight } from "@/lib/insights";
+/** A short reflection: a situation, questions to ask yourself, an explanation and the takeaway. */
+export interface Reflection {
+  id: string;
+  situasi: string;
+  pertanyaan: { q: string }[];
+  penjelasan: string;
+  pelajaran: string;
+}
 
 export interface Topic {
   id: string;
   title: string;
   teaser: string;
   lead: string;
-  /** The reflection card, in the same format as the contextual notes in the shop. */
-  insight: Insight;
+  insight: Reflection;
 }
 
 /**
  * Six short topics that follow the shopping flow: deciding, discounts, social pressure,
- * installments, paylater, small habits. Each one is a reflection, not a calculator.
+ * installments, paylater, small habits. Each one is a static reflection, not a quiz.
  */
 export const topics: Topic[] = [
   {
@@ -23,8 +29,8 @@ export const topics: Topic[] = [
       id: "edu-impulsif",
       situasi: "Kamu membuka marketplace tanpa niat membeli, lalu sepuluh menit kemudian ada tiga barang di keranjang.",
       pertanyaan: [
-        { q: "Apakah barang-barang ini ada di rencanamu sebelum membuka aplikasi?", options: ["Ada", "Tidak ada"] },
-        { q: "Kalau menunggu tiga hari, kamu masih mau membelinya?", options: ["Masih", "Belum tentu"] },
+        { q: "Apakah barang-barang ini ada di rencanamu sebelum membuka aplikasi?" },
+        { q: "Kalau menunggu tiga hari, kamu masih mau membelinya?" },
       ],
       penjelasan: "Rasa ingin memiliki paling kuat di menit-menit pertama, lalu menurun. Jeda waktu membantu memisahkan keinginan sesaat dari kebutuhan yang bertahan.",
       pelajaran: "Simpan dulu di keranjang atau wishlist. Putuskan setelah jeda.",
@@ -39,8 +45,8 @@ export const topics: Topic[] = [
       id: "edu-fomo",
       situasi: "Ada barang diskon 40% dengan hitung mundur 59 detik.",
       pertanyaan: [
-        { q: "Sebelum melihat promo ini, kamu sedang mencari barang tersebut?", options: ["Ya", "Tidak"] },
-        { q: "Kamu tertarik karena produknya atau karena diskonnya?", options: ["Produknya", "Diskonnya"] },
+        { q: "Sebelum melihat promo ini, kamu sedang mencari barang tersebut?" },
+        { q: "Kamu tertarik karena produknya atau karena diskonnya?" },
       ],
       penjelasan: "Diskon tidak membuat barang gratis. Yang kamu hemat hanya selisihnya, sementara totalnya tetap keluar dari budget. Event belanja juga datang hampir setiap bulan.",
       pelajaran: "Hemat 40% dari barang yang tidak dibutuhkan tetap berarti mengeluarkan 60%.",
@@ -55,8 +61,8 @@ export const topics: Topic[] = [
       id: "edu-gengsi",
       situasi: "Teman-temanmu memakai sneakers yang sama, dan kamu mulai merasa ketinggalan.",
       pertanyaan: [
-        { q: "Kamu ingin barangnya, atau ingin terlihat memilikinya?", options: ["Barangnya", "Terlihat punya"] },
-        { q: "Apakah sepatu yang kamu punya sekarang masih layak dipakai?", options: ["Sudah tidak layak", "Masih layak"] },
+        { q: "Kamu ingin barangnya, atau ingin terlihat memilikinya?" },
+        { q: "Apakah sepatu yang kamu punya sekarang masih layak dipakai?" },
       ],
       penjelasan: "Gaya hidup orang lain bukan patokan kemampuan keuanganmu. Barang yang dibeli untuk dilihat orang biasanya cepat terasa biasa lagi.",
       pelajaran: "Belanja untuk kebutuhanmu sendiri, bukan untuk penilaian orang lain.",
@@ -71,8 +77,8 @@ export const topics: Topic[] = [
       id: "edu-cicilan",
       situasi: "Barang Rp3.000.000 bisa dicicil 3 bulan, Rp1.000.000 per bulan.",
       pertanyaan: [
-        { q: "Kamu sudah menghitung total yang dibayar, bukan hanya angka per bulan?", options: ["Sudah", "Belum"] },
-        { q: "Kalau bulan depan ada kebutuhan mendadak, cicilan ini masih aman?", options: ["Masih aman", "Tidak yakin"] },
+        { q: "Kamu sudah menghitung total yang dibayar, bukan hanya angka per bulan?" },
+        { q: "Kalau bulan depan ada kebutuhan mendadak, cicilan ini masih aman?" },
       ],
       penjelasan: "Angka per bulan terasa ringan karena kecil. Padahal yang penting adalah total pembayaran dan berapa lama budget-mu terikat.",
       pelajaran: "Lihat total pembayaran dan lama cicilan, bukan hanya angka per bulan.",
@@ -87,8 +93,8 @@ export const topics: Topic[] = [
       id: "edu-paylater",
       situasi: "Saat checkout, ada tombol “Bayar bulan depan, Rp0 hari ini”.",
       pertanyaan: [
-        { q: "Bulan depan, uang untuk membayar tagihan ini sudah ada?", options: ["Sudah ada", "Belum pasti"] },
-        { q: "Kamu tahu tanggal jatuh tempo dan biaya kalau telat?", options: ["Tahu", "Belum tahu"] },
+        { q: "Bulan depan, uang untuk membayar tagihan ini sudah ada?" },
+        { q: "Kamu tahu tanggal jatuh tempo dan biaya kalau telat?" },
       ],
       penjelasan: "Bayar nanti bukan berarti gratis. Kamu hanya menunda kewajiban pembayaran. Keterlambatan bisa menambah biaya dan tercatat di riwayat kredit. Kalau memakai layanan keuangan, pastikan penyelenggaranya terdaftar dan diawasi OJK.",
       pelajaran: "Kalau uangnya belum ada hari ini, pastikan dulu uangnya ada bulan depan.",
@@ -103,8 +109,8 @@ export const topics: Topic[] = [
       id: "edu-kebiasaan",
       situasi: "Kamu membeli kopi susu hampir setiap hari.",
       pertanyaan: [
-        { q: "Kamu tahu berapa totalnya dalam sebulan?", options: ["Tahu", "Belum pernah hitung"] },
-        { q: "Kebiasaan ini sesuai dengan rencana budget-mu?", options: ["Sesuai", "Belum ada rencana"] },
+        { q: "Kamu tahu berapa totalnya dalam sebulan?" },
+        { q: "Kebiasaan ini sesuai dengan rencana budget-mu?" },
       ],
       penjelasan: "Tidak perlu berhenti total. Mengurangi frekuensi atau menetapkan batas mingguan sudah cukup untuk membuat angkanya terkendali.",
       pelajaran: "Kebiasaan kecil, kalau dikali sebulan, bisa menjadi angka besar.",

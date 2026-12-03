@@ -1,18 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
-import { LogOut, Menu, ShoppingBag, X } from "lucide-react";
-import { cartTotals, hydrateStores, useAccount, useBudget, useCart, useHydrated, useSim } from "@/lib/store";
-import { BudgetDialog, BudgetPill } from "./budget";
-import { productInsights } from "@/lib/insights";
-import { getProduct } from "@/lib/data/products";
-import { addedLine } from "@/lib/copy";
+import { useEffect, useState } from "react";
+import { Menu, ShoppingBag, X } from "lucide-react";
+import { cartTotals, hydrateStores, useCart, useHydrated, useSim } from "@/lib/store";
 import { formatIDR, formatIDRCompact } from "@/lib/finance/format";
 import { Container, cx } from "./ui";
-import { Avatar } from "./avatar";
 
 const nav = [
   { href: "/", label: "Home" },
@@ -37,16 +32,12 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
+/** Loads the saved cart and simulation from this browser. Renders nothing. */
 export function Providers() {
   useEffect(() => {
     hydrateStores();
   }, []);
-  return (
-    <>
-      <CartToast />
-      <BudgetDialog />
-    </>
-  );
+  return null;
 }
 
 function CartButton() {
@@ -70,62 +61,13 @@ function CartButton() {
   );
 }
 
-function AccountArea({ onNavigate }: { onNavigate?: () => void }) {
-  const ready = useHydrated();
-  const session = useAccount((s) => s.session);
-  const card = useAccount((s) => (s.session ? s.cards[s.session] : undefined));
-  const logout = useAccount((s) => s.logout);
-  const router = useRouter();
-  if (!ready) return <div className="h-10 w-40" aria-hidden />;
-  if (!session)
-    return (
-      <div className="flex items-center gap-1">
-        <Link href="/masuk" onClick={onNavigate} className="h-10 rounded-[var(--radius-control)] px-3 text-sm font-semibold leading-10 hover:bg-plate">
-          Login
-        </Link>
-        <Link
-          href="/daftar"
-          onClick={onNavigate}
-          className="h-10 rounded-[var(--radius-control)] bg-ink px-4 text-sm font-semibold leading-10 text-white hover:bg-black"
-        >
-          Register
-        </Link>
-      </div>
-    );
-  return (
-    <div className="flex items-center gap-1">
-      <Link
-        href="/kartu"
-        onClick={onNavigate}
-        className="flex h-10 items-center gap-2 rounded-[var(--radius-control)] px-2 text-sm font-semibold hover:bg-plate"
-      >
-        <Avatar index={card?.avatar ?? 0} className="h-7 w-7" />
-        <span className="max-w-[9rem] truncate md:hidden xl:inline">{card?.nickname || session}</span>
-      </Link>
-      <button
-        type="button"
-        onClick={() => {
-          logout();
-          onNavigate?.();
-          router.push("/");
-        }}
-        className="grid h-10 w-10 place-items-center rounded-[var(--radius-control)] text-muted hover:bg-plate hover:text-ink"
-        aria-label="Keluar"
-        title="Keluar"
-      >
-        <LogOut className="h-4 w-4" />
-      </button>
-    </div>
-  );
-}
-
 function ReportLink() {
   const ready = useHydrated();
   const last = useSim((s) => s.last);
   if (!ready || !last) return null;
   return (
     <Link href="/laporan" className="hidden h-10 items-center whitespace-nowrap rounded-[var(--radius-control)] px-3 text-sm font-semibold text-orange-deep hover:bg-orange-soft lg:inline-flex">
-      Laporanmu
+      Hasil simulasi
     </Link>
   );
 }
@@ -177,10 +119,6 @@ export function Header() {
         </nav>
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <ReportLink />
-          <div className="hidden md:block">
-            <AccountArea />
-          </div>
-          <BudgetPill />
           <CartButton />
           <button
             type="button"
@@ -210,73 +148,11 @@ export function Header() {
                   {n.label}
                 </Link>
               ))}
-              <div className="mt-3 border-t border-line pt-4">
-                <AccountArea onNavigate={() => setOpen(false)} />
-              </div>
             </Container>
           </motion.nav>
         ) : null}
       </AnimatePresence>
     </header>
-  );
-}
-
-/** Insight types whose question already appeared in a toast this session (so it never nags). */
-const toastedInsights = new Set<string>();
-
-function CartToast() {
-  const lastAdded = useCart((s) => s.lastAdded);
-  const [shown, setShown] = useState<{ id: string; at: number; question?: string } | null>(null);
-  const seen = useRef(0);
-  const pathname = usePathname();
-  useEffect(() => {
-    if (!lastAdded || lastAdded.at === seen.current) return;
-    seen.current = lastAdded.at;
-    const p = getProduct(lastAdded.id);
-    const insight = p ? productInsights(p)[0] : undefined;
-    const fresh = insight && !toastedInsights.has(insight.id);
-    if (fresh) toastedInsights.add(insight.id);
-    setShown({ ...lastAdded, question: fresh ? insight.pertanyaan[0].q : undefined });
-    const t = setTimeout(() => setShown(null), fresh ? 6500 : 3800);
-    return () => clearTimeout(t);
-  }, [lastAdded]);
-  const product = shown ? getProduct(shown.id) : undefined;
-  const { remaining, over } = useBudget();
-  return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4" aria-live="polite">
-      <AnimatePresence>
-        {product && pathname !== "/keranjang" ? (
-          <motion.div
-            key={shown!.at}
-            initial={{ y: 24, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 16, opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-auto flex w-full max-w-md items-center gap-4 rounded-[var(--radius-panel)] bg-ink p-3 pl-4 text-white shadow-[var(--shadow-lift)]"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold">{product.brand} {product.productName} masuk keranjang</p>
-              {shown!.question ? (
-                <p className="mt-0.5 text-[12.5px] leading-snug text-white/85">
-                  Cek realita: {shown!.question}
-                </p>
-              ) : null}
-              {over ? (
-                <p className="truncate text-[12px] text-[#ffb4a8]">Melebihi budget simulasi {formatIDR(-remaining)}.</p>
-              ) : (
-                <p className="truncate text-[12px] text-white/60">
-                  Sisa budget {formatIDR(remaining)}
-                  {shown!.question ? "" : ` · ${addedLine(product.productId, shown!.at)}`}
-                </p>
-              )}
-            </div>
-            <Link href="/keranjang" className="shrink-0 rounded-[var(--radius-control)] bg-white px-3 py-2 text-[12.5px] font-semibold text-ink">
-              Lihat keranjang
-            </Link>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </div>
   );
 }
 
@@ -290,8 +166,8 @@ export function Footer() {
             Your Cart. Your Choice. Your Consequences.
           </p>
           <p className="max-w-md text-[13px] leading-relaxed text-muted">
-            Simulasi edukasi keuangan dengan uang virtual. Semua transaksi tidak nyata, tanpa pembayaran sungguhan. Kami tidak
-            meminta data keuangan pribadi, rekening, kartu, atau NIK. Aktivitasmu hanya tersimpan di browsermu.
+            Simulasi edukasi keuangan. Semua transaksi tidak nyata, tanpa pembayaran sungguhan. Tidak perlu daftar, dan kami
+            tidak meminta data pribadi, rekening, kartu, atau NIK. Keranjangmu hanya tersimpan di browsermu.
           </p>
         </div>
         <div>
@@ -307,7 +183,7 @@ export function Footer() {
           <ul className="mt-3 space-y-2 text-[14px] text-muted">
             <li><Link className="hover:text-ink" href="/edukasi">Financial Reality</Link></li>
             <li><Link className="hover:text-ink" href="/metodologi">Metodologi harga</Link></li>
-            <li><Link className="hover:text-ink" href="/daftar">Buat kartu Calon Sultan</Link></li>
+            <li><Link className="hover:text-ink" href="/#pancasila">Nilai Pancasila</Link></li>
           </ul>
         </div>
       </Container>

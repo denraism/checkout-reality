@@ -18,7 +18,7 @@ import {
   Watch,
   type LucideIcon,
 } from "lucide-react";
-import type { Badge as BadgeType, CategoryId, Product } from "@/lib/types";
+import type { CategoryId, Product } from "@/lib/types";
 import { formatDate, formatIDR } from "@/lib/finance/format";
 import { priceTypeLabel } from "@/lib/data/catalog";
 
@@ -103,30 +103,6 @@ export function PriceReference({ product, className }: { product: Product; class
 
 // ───────────────────────────── Badges
 
-const badgeTone: Record<BadgeType, string> = {
-  "GENGSI LEVEL 99": "bg-ink text-white",
-  "FOMO APPROVED": "bg-orange text-white",
-  "CART MATERIAL": "bg-surface text-ink border border-line-strong",
-  "STATUS SYMBOL": "bg-[#2f2c29] text-[#f3e6cf]",
-  "NEEDS VS WANTS": "bg-success-soft text-success",
-  "FINANCIALLY QUESTIONABLE": "bg-danger-soft text-danger",
-};
-
-export function BadgeChip({ badge, className }: { badge: BadgeType; className?: string }) {
-  return (
-    <span
-      className={cx(
-        "num inline-flex h-6 items-center rounded-[4px] px-2 text-[10.5px] font-medium tracking-[0.02em]",
-        badgeTone[badge],
-        className,
-      )}
-    >
-      {badge}
-    </span>
-  );
-}
-
-// ───────────────────────────── Category glyphs and plates
 
 export const categoryIcon: Record<CategoryId, LucideIcon> = {
   gadget: Smartphone,
@@ -262,79 +238,8 @@ export function CountUp({
 
 // ───────────────────────────── Form fields
 
-export function Field({
-  label,
-  hint,
-  error,
-  children,
-  htmlFor,
-}: {
-  label: string;
-  hint?: ReactNode;
-  error?: string;
-  children: ReactNode;
-  htmlFor?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-[13px] font-semibold text-ink">
-        {label}
-      </label>
-      {children}
-      {error ? (
-        <p className="text-[12px] text-danger" role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p className="text-[12px] text-muted">{hint}</p>
-      ) : null}
-    </div>
-  );
-}
-
 export const inputClass =
   "h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-ink focus-visible:outline-2 focus-visible:outline-orange";
-
-export function Slider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-  display,
-  id,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (v: number) => void;
-  display: string;
-  id: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-[13px] text-muted">
-          {label}
-        </label>
-        <span className="num text-[13px] font-medium text-ink">{display}</span>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full"
-      />
-    </div>
-  );
-}
 
 export function Segmented<T extends string | number>({
   options,

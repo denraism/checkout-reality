@@ -1,25 +1,22 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { Hero, ShoppingTrap, AwarenessList } from "@/components/landing";
+import { Hero } from "@/components/landing";
 import { PancasilaSection } from "@/components/pancasila";
 import { CategoryGrid } from "@/components/category-tiles";
 import { ProductCard } from "@/components/product-card";
-import { ButtonLink, Container, Eyebrow, Price, ProductImage } from "@/components/ui";
-import { featuredIds, productsIn, trendingIds } from "@/lib/data/catalog";
-import { products, COFFEE_REFERENCE } from "@/lib/data/products";
-import { topics } from "@/lib/data/topics";
-import { formatIDR } from "@/lib/finance/format";
+import { ButtonLink, Container, Eyebrow } from "@/components/ui";
+import { featuredIds, productsIn } from "@/lib/data/catalog";
+import { products } from "@/lib/data/products";
 
 const steps = [
-  { title: "Masuk marketplace", body: "Tanpa daftar. Budget virtual Rp1.000.000 langsung siap." },
-  { title: "Pilih barang", body: `${products.length} produk asli, harga referensi Indonesia, lengkap dengan Cek realita.` },
-  { title: "Checkout simulasi", body: "Bayar langsung, cicilan, atau paylater. Semua virtual." },
-  { title: "Financial Reality Check", body: "Lihat hasil belanjamu: budget, tagihan, dan pelajarannya." },
+  { title: "Pilih barang", body: `${products.length} produk dengan harga referensi Indonesia. Cari, filter, lalu tambah ke keranjang.` },
+  { title: "Atur keranjang", body: "Tambah, kurangi, atau hapus barang. Totalnya dihitung otomatis." },
+  { title: "Pilih cara bayar", body: "Bayar langsung, cicilan 3, 6, atau 12 bulan, atau paylater. Estimasinya langsung muncul." },
+  { title: "Lihat hasilnya", body: "Simpan hasil simulasi untuk membandingkan total tiap cara bayar." },
 ];
 
 export default function Home() {
   const featured = productsIn(featuredIds);
-  const trending = productsIn(trendingIds);
   const [lead, ...rest] = featured;
 
   return (
@@ -47,7 +44,7 @@ export default function Home() {
           <div className="grid gap-12 lg:grid-cols-12">
             <div className="lg:col-span-4">
               <Eyebrow>Featured products</Eyebrow>
-              <h2 className="display-md mt-3">Barang impianmu sudah menunggu. Budget-mu sudah siap?</h2>
+              <h2 className="display-md mt-3">Barang impianmu sudah menunggu. Hitung dulu tagihannya.</h2>
               <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-muted">
                 Harga asli, dicek 29 November 2026, lengkap dengan sumbernya.
               </p>
@@ -63,38 +60,6 @@ export default function Home() {
             </div>
           </div>
         </Container>
-      </section>
-
-      {/* Trending */}
-      <section className="py-20 md:py-28">
-        <Container>
-          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-            <div>
-              <Eyebrow>Trending</Eyebrow>
-              <h2 className="display-md mt-3 max-w-2xl">Sedang ramai di timeline.</h2>
-            </div>
-            <p className="max-w-xs text-[13px] text-muted">Pilihan redaksi, bukan data penjualan.</p>
-          </div>
-        </Container>
-        <div className="no-scrollbar mt-10 overflow-x-auto">
-          <ol className="mx-auto flex w-max gap-5 px-4 sm:px-6 lg:px-10 xl:pl-[max(2.5rem,calc((100vw-1280px)/2+2.5rem))]">
-            {trending.map((p, i) => (
-              <li key={p.productId} className="w-[220px] shrink-0 sm:w-[250px]">
-                <Link href={`/produk/${p.productId}`} className="group block">
-                  <div className="relative overflow-hidden rounded-[var(--radius-frame)]">
-                    <ProductImage product={p} size="sm" className="aspect-[4/5] w-full [&_img]:group-hover:scale-[1.035]" />
-                    <span className="num absolute left-3 top-3 grid h-9 min-w-9 place-items-center rounded-full bg-surface px-2 text-[13px] font-semibold">
-                      {i + 1}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-[12px] font-semibold text-muted">{p.brand}</p>
-                  <p className="font-display text-[15.5px] font-bold leading-tight tracking-[-0.02em]">{p.productName}</p>
-                  <Price value={p.price} max={p.priceMax} className="mt-1 block text-[13px]" />
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </div>
       </section>
 
       {/* How it works */}
@@ -115,47 +80,12 @@ export default function Home() {
             <ButtonLink href="/marketplace" variant="ink">
               Mulai sekarang
             </ButtonLink>
-            <p className="mt-3 text-[13px] text-muted">
-              Mau kartu identitas digital?{" "}
-              <Link href="/daftar" className="link-underline">
-                Buat di sini (opsional)
-              </Link>
-              .
-            </p>
+            <p className="mt-3 text-[13px] text-muted">Tanpa daftar, tanpa data pribadi, tanpa pembayaran sungguhan.</p>
           </div>
         </Container>
       </section>
 
       <PancasilaSection className="py-20 md:py-28" />
-
-      {/* The shopping trap */}
-      <section className="border-t border-line bg-surface py-20 md:py-28">
-        <Container>
-          <Eyebrow>The shopping trap</Eyebrow>
-          <h2 className="display-md mt-3 max-w-3xl">Diskon besar, keputusan jangan ikut impulsif.</h2>
-          <p className="mt-3 text-[15px] text-muted">Pilih satu trik untuk melihat cara kerjanya.</p>
-          <div className="mt-10">
-            <ShoppingTrap />
-          </div>
-        </Container>
-      </section>
-
-      {/* Awareness */}
-      <section className="border-t border-line py-20 md:py-28">
-        <Container className="grid gap-12 lg:grid-cols-12">
-          <div className="lg:col-span-4">
-            <Eyebrow>Financial awareness</Eyebrow>
-            <h2 className="display-md mt-3">Wishlist boleh tinggi, perhitungan harus tetap jalan.</h2>
-            <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-muted">
-              Satu {COFFEE_REFERENCE.productName} sehari = <span className="num text-ink">{formatIDR(COFFEE_REFERENCE.price * 30)}</span>{" "}
-              sebulan. Bukan larangan, cuma hitungan.
-            </p>
-          </div>
-          <div className="lg:col-span-8">
-            <AwarenessList topics={topics} />
-          </div>
-        </Container>
-      </section>
 
       {/* Final CTA */}
       <section className="py-24 md:py-32">
@@ -166,8 +96,8 @@ export default function Home() {
             <ButtonLink href="/marketplace" variant="accent" size="lg" className="tracking-[0.02em]">
               MULAI SIMULASI
             </ButtonLink>
-            <ButtonLink href="/marketplace" variant="outline" size="lg" className="tracking-[0.02em]">
-              JELAJAHI MARKETPLACE
+            <ButtonLink href="/edukasi" variant="outline" size="lg" className="tracking-[0.02em]">
+              PELAJARI CICILAN & PAYLATER
             </ButtonLink>
           </div>
         </Container>

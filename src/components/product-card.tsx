@@ -8,7 +8,7 @@ import type { Product } from "@/lib/types";
 import { useCart } from "@/lib/store";
 import { categoryById } from "@/lib/data/catalog";
 import { formatIDR } from "@/lib/finance/format";
-import { BadgeChip, Price, ProductImage, cx } from "./ui";
+import { Price, ProductImage, cx } from "./ui";
 
 export function AddButton({
   product,
@@ -104,7 +104,6 @@ export function ProductCard({
           size={large ? "lg" : "md"}
           className={cx("w-full [&_img]:group-hover:scale-[1.035]", large ? "aspect-[4/3.6]" : "aspect-[4/5]")}
         />
-        {product.badges[0] ? <BadgeChip badge={product.badges[0]} className="absolute left-3 top-3" /> : null}
         {product.availability === "out_of_stock" || product.availability === "preorder" ? (
           <span className="absolute bottom-3 left-3 rounded-[4px] bg-surface/95 px-2 py-1 text-[11px] font-semibold text-ink">
             {product.availability === "out_of_stock" ? "Stok habis" : "Belum rilis"}
@@ -122,9 +121,6 @@ export function ProductCard({
             <span className="font-medium text-muted"> · {product.variant}</span>
           </h3>
         </Link>
-        <p className={cx("mt-1.5 text-muted", large ? "text-[15px]" : "line-clamp-2 text-[13px] leading-snug")}>
-          {product.sarcasticDescription}
-        </p>
         <div className="mt-auto flex items-end justify-between gap-3 pt-3">
           <div className="min-w-0">
             <Price value={product.price} className={cx("block font-medium", large ? "text-lg" : "text-[14px]")} />

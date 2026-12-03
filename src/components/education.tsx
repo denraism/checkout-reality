@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getProduct } from "@/lib/data/products";
-import { ASSUMPTIONS, installmentFor } from "@/lib/finance/scenarios";
+import { installmentFor } from "@/lib/finance/scenarios";
 import { formatIDR } from "@/lib/finance/format";
 import { Segmented, cx } from "./ui";
 
@@ -16,7 +16,7 @@ function Panel({ children, className }: { children: React.ReactNode; className?:
 export function HighlightWidget() {
   const [side, setSide] = useState<"posted" | "hidden">("posted");
   const ip = getProduct("iphone-17-pro")!;
-  const plan = installmentFor(ip.price, 12, true);
+  const plan = installmentFor(ip.price, 12, 2);
   return (
     <Panel>
       <Segmented
@@ -38,7 +38,7 @@ export function HighlightWidget() {
           <dl className="num space-y-2 text-[13.5px]">
             <div className="flex justify-between gap-4">
               <dt className="text-muted">
-                Cicilan 12 bulan (bunga simulasi {ASSUMPTIONS.installmentFlatPctPerMonth}%/bln)
+                Cicilan 12 bulan (bunga simulasi 2%/bln)
               </dt>
               <dd>{formatIDR(plan.monthly)}/bln</dd>
             </div>
