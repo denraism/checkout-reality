@@ -4,7 +4,7 @@ import type { CartItem } from "@/lib/cart";
 import type { ScenarioResult } from "@/lib/finance/calc";
 import type { PayMethod, SimSettings } from "@/lib/finance/scenarios";
 import { categories } from "@/lib/data/catalog";
-import { formatIDR } from "@/lib/finance/format";
+import { formatIDR, formatPct } from "@/lib/finance/format";
 
 /** Wording for the result page. Plain, factual sentences built only from the simulation's own numbers. */
 
@@ -40,17 +40,21 @@ export function evaluation({ items, total, count, method, settings, result, last
     out.push(`Sebagian besar dari kategori ${joinId(top.length ? top : [cats[0].label])}.`);
   }
 
-  if (method === "cash") out.push("Kamu membayar langsung, jadi tidak ada kewajiban pembayaran lanjutan.");
+  if (method === "cash") out.push("Kamu membayar tunai, jadi pembayaran selesai tanpa kewajiban tagihan lanjutan.");
   else if (method === "installment") {
     const { months, ratePct } = settings.installment;
     out.push(
-      `Kamu memilih cicilan ${months} bulan dengan bunga simulasi ${ratePct}% per bulan: ${formatIDR(result.monthly)} per bulan${
+      `Kamu memilih cicilan ${months} bulan dengan bunga simulasi ${formatPct(ratePct, 1)} per bulan: ${formatIDR(result.monthly)} per bulan${
         lastDue ? ` sampai ${lastDue}` : ""
       }.`,
     );
     if (result.totalInterest > 0) out.push(`Total bunganya ${formatIDR(result.totalInterest)}, jadi total tagihanmu ${formatIDR(result.totalRepayment)}.`);
   } else {
-    out.push(`Kamu memilih paylater. Tagihan ${formatIDR(result.totalRepayment)} harus dilunasi penuh${lastDue ? ` paling lambat ${lastDue}` : ""}.`);
+    out.push(
+      `Kamu memilih Paylater dengan biaya simulasi ${formatPct(settings.paylater.feePct, 1)}. Tagihan ${formatIDR(result.totalRepayment)} harus dilunasi penuh${
+        lastDue ? ` paling lambat ${lastDue}` : ""
+      }.`,
+    );
   }
   return out;
 }
@@ -61,7 +65,7 @@ export function lessons({ items, method, result }: ReportInput): { title: string
   if (method === "installment" && result.totalInterest > 0)
     out.push({
       title: "Bunga membuat barang yang sama jadi lebih mahal",
-      body: `Di simulasi ini kamu membayar ${formatIDR(result.totalInterest)} lebih banyak dibanding bayar langsung, hanya karena pembayarannya dibagi.`,
+      body: `Di simulasi ini kamu membayar ${formatIDR(result.totalInterest)} lebih banyak dibanding bayar tunai, hanya karena pembayarannya dibagi.`,
     });
   if (method === "installment" && result.totalInterest === 0)
     out.push({
@@ -75,7 +79,7 @@ export function lessons({ items, method, result }: ReportInput): { title: string
     });
   if (method === "cash")
     out.push({
-      title: "Bayar langsung menjaga bulan depan tetap bebas",
+      title: "Bayar tunai menjaga bulan depan tetap bebas",
       body: "Tidak ada tagihan yang menunggu. Yang berkurang hanya uang hari ini, dan angkanya jelas.",
     });
   out.push({

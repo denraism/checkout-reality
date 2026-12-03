@@ -27,7 +27,7 @@ Nobody is asked to register or to give income, spending, debts, bank accounts, c
 | `/marketplace` | 88 products: search, category rail, simple filters (category, price, brand, hide sold out), sorting. Cards show photo, name, price and an add-to-cart button |
 | `/produk/[id]` | Detail with price source label, availability, promo and range notes, photo credit, quantity, add to cart, or "Beli sekarang" straight to the payment estimate |
 | `/keranjang` | Cart: increase, decrease or remove items, automatic total, **Lanjut ke pembayaran** |
-| `/checkout` | One-page payment simulator. Pick **Bayar langsung**, **Cicilan** (tenor 3/6/12 months, simulated interest 0/1/2% per month) or **Paylater** (fee assumption 0/3/5%, due in 30 days). The estimate updates instantly, with the formula, a one-line explanation per method and, for installments, the month-by-month schedule. **Simpan hasil simulasi** saves the result |
+| `/checkout` | One-page payment simulator. Pick **Tunai**, **Cicilan** (tenor 3/6/12 months, interest slider 0–5% per month in 0.5% steps, default 1%) or **Paylater** (fee slider 0–10% per transaction in 0.5% steps, default 2%, due in 30 days). The total updates in real time as the slider, tenor or cart quantities change, with a price-vs-total bar, the formula with the actual numbers, a one-line explanation per method and, for installments, the month-by-month schedule. **Simpan hasil simulasi** saves the result |
 | `/laporan` | Result: plain sentences about the simulation, summary numbers, the same cart compared across the three methods, upcoming bills, three lessons, and a downloadable receipt |
 | `/edukasi` | Six short topics (impulse buying, discounts and FOMO, social pressure, installments, paylater, small habits), each a static Situasi → Tanya dirimu → Penjelasan → Pelajaran card with a worked example, plus the Pancasila section |
 | `/metodologi` | Payment formulas, and every product's price, price type, source link and dates |
@@ -56,14 +56,15 @@ Product photos: 61 of 88 products have a photo, each reviewed by eye against the
 Calculations are pure functions, separate from the UI, with unit tests (`npm test`):
 
 - `src/lib/finance/scenarios.ts`: the three methods.
-  - Bayar langsung: the cart total, paid today.
-  - Cicilan (flat): `total bunga = harga × bunga per bulan × jumlah bulan`, `cicilan per bulan = (harga + total bunga) ÷ jumlah bulan`. Tenor 3, 6 or 12 months; interest 0, 1 or 2% per month. Amounts are rounded to whole rupiah and the schedule always sums exactly to the total bill (the last month absorbs rounding).
-  - Paylater: one bill of total + fee (0, 3 or 5%), due 30 days later. Nothing is paid today.
-  - Validation: totals must be whole, non-negative and finite; tenor, rate and fee must be one of the listed options, otherwise a `SimulationInputError` is thrown. Saved settings from older versions are repaired field by field.
+  - Tunai: the cart total, paid today.
+  - Cicilan (flat): `total bunga = harga produk × (bunga bulanan ÷ 100) × tenor`, `total pembayaran = harga produk + total bunga`, `cicilan per bulan = total pembayaran ÷ tenor`. Tenor 3, 6 or 12 months; interest 0–5% per month in 0.5% steps (default 1%). Example: Rp1.200.000, 6 months, 1% gives Rp72.000 interest, Rp1.272.000 total, Rp212.000 a month.
+  - Paylater: `biaya = harga produk × (persentase ÷ 100)`, `total tagihan = harga produk + biaya`. Fee 0–10% per transaction in 0.5% steps (default 2%), one bill due 30 days later. Nothing is paid today.
+  - Precision: percentages are kept as whole half-percent steps, so every product is an exact integer and rounding to rupiah happens once, half up, at the end. Every month pays the same installment and the last absorbs rounding, so the schedule always sums exactly to the total. The UI shows "≈" whenever a figure was rounded.
+  - Validation: totals must be whole, non-negative and finite; tenor must be 3, 6 or 12 and percentages must sit on a 0.5% step inside their range, otherwise a `SimulationInputError` is thrown. Saved settings are clamped and snapped back into range.
 - `src/lib/cart.ts`: cart rules (add, merge, quantity 1–20, remove, totals from catalog prices, cleaning saved lines).
 - `src/lib/copy.ts`: wording for the result page, built only from the simulation's numbers.
 
-All rates are round, hypothetical assumptions. They are not the terms of any bank, paylater provider or lender, and no partnership is implied. There is no payment gateway.
+All percentages are assumptions the visitor sets for an educational simulation. They are not the official rates of any bank, paylater provider or lender, and no partnership is implied. "Perhitungan ini merupakan simulasi edukasi dan bukan penawaran kredit atau pinjaman nyata." There is no payment gateway.
 
 ## Design
 

@@ -110,16 +110,21 @@ export const useSim = create<SimState>()(
     }),
     {
       name: "mtc-sim",
-      version: 4,
+      version: 5,
       storage: safeStorage,
       skipHydration: true,
       partialize: (s) => ({ settings: s.settings, method: s.method, last: s.last }),
       // v4 replaced the virtual budget and the interest on/off switch with tenor, rate and fee options.
-      // Older saved state keeps only the chosen method; settings fall back to defaults field by field.
+      // v5 turned the fixed rate and fee options into sliders with new defaults (1% and 2%).
+      // Older saved state keeps the chosen method and tenor; rate and fee start from the new defaults.
       migrate: (persisted, version) => {
-        const old = (persisted ?? {}) as { settings?: unknown; method?: unknown; last?: unknown };
+        const old = (persisted ?? {}) as { settings?: SimSettings; method?: unknown; last?: unknown };
         if (version < 4) {
           return { settings: sanitizeSettings(old.settings), method: isPayMethod(old.method) ? old.method : "cash", last: null } as SimState;
+        }
+        if (version < 5) {
+          const settings = sanitizeSettings({ installment: { months: old.settings?.installment?.months } });
+          return { ...old, settings } as SimState;
         }
         return old as SimState;
       },

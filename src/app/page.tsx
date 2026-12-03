@@ -11,7 +11,7 @@ import { products } from "@/lib/data/products";
 const steps = [
   { title: "Pilih barang", body: `${products.length} produk dengan harga referensi Indonesia. Cari, filter, lalu tambah ke keranjang.` },
   { title: "Atur keranjang", body: "Tambah, kurangi, atau hapus barang. Totalnya dihitung otomatis." },
-  { title: "Pilih cara bayar", body: "Bayar langsung, cicilan 3, 6, atau 12 bulan, atau paylater. Estimasinya langsung muncul." },
+  { title: "Pilih cara bayar", body: "Tunai, cicilan 3, 6, atau 12 bulan, atau Paylater. Atur sendiri persentase bunga atau biayanya." },
   { title: "Lihat hasilnya", body: "Simpan hasil simulasi untuk membandingkan total tiap cara bayar." },
 ];
 

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     template: "%s · Checkout Reality",
   },
   description:
-    "Simulasi marketplace untuk literasi keuangan. Pilih barang, masukkan ke keranjang, lalu lihat estimasi bayar langsung, cicilan, atau tagihan paylater.",
+    "Simulasi marketplace untuk literasi keuangan. Pilih barang, masukkan ke keranjang, lalu lihat estimasi pembayaran tunai, cicilan, atau tagihan Paylater.",
 };
 
 export const viewport: Viewport = {

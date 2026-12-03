@@ -71,7 +71,7 @@ export function Hero() {
             Belanja adalah pilihan. Setiap pilihan memiliki konsekuensi.
           </p>
           <p className="mt-3 max-w-[30rem] text-[1.02rem] leading-relaxed text-muted">
-            Pilih barang, masukkan ke keranjang, lalu langsung lihat estimasi bayar langsung, cicilan, atau tagihan paylater. Tanpa daftar, tanpa uang sungguhan.
+            Pilih barang, masukkan ke keranjang, lalu langsung lihat estimasi pembayaran tunai, cicilan, atau tagihan Paylater. Tanpa daftar, tanpa uang sungguhan.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <ButtonLink href="/marketplace" variant="accent" size="lg" className="tracking-[0.02em]">
@@ -86,7 +86,7 @@ export function Hero() {
             <p className="text-[12.5px] text-muted">Estimasi untuk isi struk di samping</p>
             <dl className="mt-2 divide-y divide-line border-y border-line text-[13.5px]">
               {[
-                ["Bayar langsung", formatIDR(estimates.cash.totalRepayment)],
+                ["Tunai", formatIDR(estimates.cash.totalRepayment)],
                 ["Cicilan 12 bulan, bunga 0%", `${formatIDR(estimates.installment.monthly)}/bln`],
                 [`Paylater, biaya 3%, ${PAYLATER_DUE_DAYS} hari`, formatIDR(estimates.paylater.totalRepayment)],
               ].map(([k, v]) => (

@@ -1,10 +1,11 @@
 import { cashScenario, splitEvenly, type ScenarioResult } from "./calc";
+import { formatPct } from "./format";
 
 /**
  * Payment simulator logic: pure functions, no UI.
  *
- * Every rate here is a hypothetical, round-number assumption the visitor picks. None of them is the
- * offer of any bank, paylater provider or lender, and nothing is ever charged.
+ * Every percentage here is an assumption the visitor sets for an educational simulation. None of them
+ * is the rate of any bank, paylater provider or lender, and nothing is ever charged.
  */
 
 export type PayMethod = "cash" | "installment" | "paylater";
@@ -13,13 +14,21 @@ export const methods: PayMethod[] = ["cash", "installment", "paylater"];
 export type Tenor = 3 | 6 | 12;
 export const tenors: readonly Tenor[] = [3, 6, 12];
 
+/** A percentage the visitor sets with a slider. */
+export interface PercentRange {
+  min: number;
+  max: number;
+  step: number;
+  default: number;
+}
+
 /** Simulated flat interest per month, % of the item price. */
-export type InterestRate = 0 | 1 | 2;
-export const interestRates: readonly InterestRate[] = [0, 1, 2];
+export type InterestRate = number;
+export const INTEREST_RANGE: PercentRange = { min: 0, max: 5, step: 0.5, default: 1 };
 
 /** Simulated one-off paylater fee, % of the bill. */
-export type PaylaterFee = 0 | 3 | 5;
-export const paylaterFees: readonly PaylaterFee[] = [0, 3, 5];
+export type PaylaterFee = number;
+export const PAYLATER_FEE_RANGE: PercentRange = { min: 0, max: 10, step: 0.5, default: 2 };
 
 /** Days from checkout to the simulated paylater due date. */
 export const PAYLATER_DUE_DAYS = 30;
@@ -33,27 +42,29 @@ export interface SimSettings {
 }
 
 export const defaultSettings: SimSettings = {
-  installment: { months: 3, ratePct: 0 },
-  paylater: { feePct: 3 },
+  installment: { months: 3, ratePct: INTEREST_RANGE.default },
+  paylater: { feePct: PAYLATER_FEE_RANGE.default },
 };
 
 export const methodMeta: Record<PayMethod, { label: string; short: string; line: string }> = {
   cash: {
-    label: "Bayar langsung",
-    short: "Bayar langsung",
-    line: "Lunas hari ini. Tidak ada kewajiban pembayaran lanjutan.",
+    label: "Tunai",
+    short: "Tunai",
+    line: "Pembayaran selesai tanpa kewajiban tagihan lanjutan.",
   },
   installment: {
     label: "Cicilan",
     short: "Cicilan",
-    line: "Ada kewajiban membayar setiap bulan sampai tenor selesai.",
+    line: "Pembayaran terasa lebih ringan setiap bulan, tetapi kamu memiliki kewajiban selama tenor berlangsung.",
   },
   paylater: {
     label: "Paylater",
     short: "Paylater",
-    line: "Pembayaran hanya ditunda. Tagihan harus dilunasi penuh sebelum jatuh tempo.",
+    line: "Pembayaran ditunda, bukan dihilangkan. Pastikan kamu memahami jumlah tagihan dan waktu pembayarannya.",
   },
 };
+
+export const DISCLAIMER = "Perhitungan ini merupakan simulasi edukasi dan bukan penawaran kredit atau pinjaman nyata.";
 
 // ───────────────────────────── Validation
 
@@ -70,9 +81,23 @@ export function validateTotal(total: unknown): number {
 const pick = <T extends number>(allowed: readonly T[], value: unknown, fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
 
+/** True for a finite number inside the range that lands exactly on one of its steps. */
+export function isInRange(range: PercentRange, v: unknown): v is number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < range.min || v > range.max) return false;
+  // Steps are 0.5, a power of two, so this division is exact for every valid value.
+  return Number.isInteger((v - range.min) / range.step);
+}
+
+/** Clamps a number into the range and onto the nearest step. Anything that is not a number becomes the default. */
+export function snapToRange(range: PercentRange, v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return range.default;
+  const clamped = Math.min(range.max, Math.max(range.min, v));
+  return range.min + Math.round((clamped - range.min) / range.step) * range.step;
+}
+
 export const isTenor = (v: unknown): v is Tenor => tenors.includes(v as Tenor);
-export const isInterestRate = (v: unknown): v is InterestRate => interestRates.includes(v as InterestRate);
-export const isPaylaterFee = (v: unknown): v is PaylaterFee => paylaterFees.includes(v as PaylaterFee);
+export const isInterestRate = (v: unknown): v is InterestRate => isInRange(INTEREST_RANGE, v);
+export const isPaylaterFee = (v: unknown): v is PaylaterFee => isInRange(PAYLATER_FEE_RANGE, v);
 export const isPayMethod = (v: unknown): v is PayMethod => methods.includes(v as PayMethod);
 
 /** Turns anything (saved state, older versions, bad input) into valid settings, field by field. */
@@ -81,15 +106,34 @@ export function sanitizeSettings(raw: unknown): SimSettings {
   return {
     installment: {
       months: pick(tenors, r.installment?.months, defaultSettings.installment.months),
-      ratePct: pick(interestRates, r.installment?.ratePct, defaultSettings.installment.ratePct),
+      ratePct: snapToRange(INTEREST_RANGE, r.installment?.ratePct),
     },
-    paylater: { feePct: pick(paylaterFees, r.paylater?.feePct, defaultSettings.paylater.feePct) },
+    paylater: { feePct: snapToRange(PAYLATER_FEE_RANGE, r.paylater?.feePct) },
   };
 }
 
 // ───────────────────────────── Calculations
 
-/** Bayar langsung: the whole total, paid today. */
+/**
+ * Percentages move in 0.5 steps, so `amount × pct / 100` equals `amount × (pct × 2) / 200`, which keeps
+ * every product an exact integer. Rounding to rupiah happens once, at the end, half up.
+ */
+const halfSteps = (pct: number) => Math.round(pct * 2);
+const roundDiv = (n: number, d: number) => Math.floor((2 * n + d) / (2 * d));
+
+/** Which displayed amounts had to be rounded to whole rupiah (for an honest "≈" in the UI). */
+export function installmentRounding(total: number, months: Tenor, ratePct: InterestRate): { interest: boolean; monthly: boolean } {
+  const price = validateTotal(total);
+  const numerator = price * halfSteps(ratePct) * months;
+  const bill = price + roundDiv(numerator, 200);
+  return { interest: numerator % 200 !== 0, monthly: bill % months !== 0 };
+}
+
+export function paylaterRounding(total: number, feePct: PaylaterFee): { fee: boolean } {
+  return { fee: (validateTotal(total) * halfSteps(feePct)) % 200 !== 0 };
+}
+
+/** Tunai (bayar langsung): the whole total, paid today. */
 export function cashFor(total: number): ScenarioResult {
   return cashScenario(validateTotal(total));
 }
@@ -108,17 +152,19 @@ export function monthlyPayments(bill: number, n: number): { monthly: number; pay
 
 /**
  * Cicilan, flat rate:
- *   Total bunga     = Harga barang × bunga bulanan × jumlah bulan
- *   Cicilan bulanan = (Harga barang + total bunga) / jumlah bulan
- * Rounded to whole rupiah. Every month pays the same amount except the last, which absorbs rounding,
- * so the schedule adds up to the total bill exactly.
+ *   Total bunga       = Harga produk × (Bunga bulanan / 100) × Tenor
+ *   Total pembayaran  = Harga produk + Total bunga
+ *   Cicilan per bulan = Total pembayaran / Tenor
+ * Interest is computed exactly and rounded once to whole rupiah. Every month pays the same amount
+ * except the last, which absorbs rounding, so the schedule adds up to the total exactly.
  */
 export function installmentFor(total: number, months: Tenor, ratePct: InterestRate): ScenarioResult {
   const price = validateTotal(total);
   if (!isTenor(months)) throw new SimulationInputError("Tenor harus 3, 6, atau 12 bulan.");
-  if (!isInterestRate(ratePct)) throw new SimulationInputError("Bunga simulasi harus 0%, 1%, atau 2% per bulan.");
+  if (!isInterestRate(ratePct))
+    throw new SimulationInputError("Bunga simulasi harus antara 0% dan 5% per bulan, dengan kelipatan 0,5%.");
 
-  const totalInterest = Math.round((price * ratePct * months) / 100);
+  const totalInterest = roundDiv(price * halfSteps(ratePct) * months, 200);
   const totalBill = price + totalInterest;
   const { monthly, payments } = monthlyPayments(totalBill, months);
   // Interest is spread evenly over the months; the rest of each payment is principal.
@@ -154,12 +200,17 @@ export function installmentFor(total: number, months: Tenor, ratePct: InterestRa
   };
 }
 
-/** Paylater: one bill for the whole total plus the chosen simulated fee, due PAYLATER_DUE_DAYS later. */
+/**
+ * Paylater: one bill for the whole total plus the chosen simulated fee, due PAYLATER_DUE_DAYS later.
+ *   Biaya Paylater = Harga produk × (Persentase biaya / 100)
+ *   Total tagihan  = Harga produk + Biaya Paylater
+ */
 export function paylaterFor(total: number, feePct: PaylaterFee): ScenarioResult {
   const price = validateTotal(total);
-  if (!isPaylaterFee(feePct)) throw new SimulationInputError("Biaya paylater simulasi harus 0%, 3%, atau 5%.");
+  if (!isPaylaterFee(feePct))
+    throw new SimulationInputError("Biaya paylater simulasi harus antara 0% dan 10%, dengan kelipatan 0,5%.");
 
-  const fee = Math.round((price * feePct) / 100);
+  const fee = roundDiv(price * halfSteps(feePct), 200);
   const bill = price + fee;
   return {
     method: "paylater",
@@ -195,10 +246,10 @@ export function computeAll(total: number, settings: SimSettings): AllScenarios {
   };
 }
 
-/** Short label for a method with its chosen options, e.g. "Cicilan 6 bulan, bunga 1%". */
+/** Short label for a method with its chosen options, e.g. "Cicilan 6 bulan, bunga 1,5%/bulan". */
 export function methodLabel(method: PayMethod, settings: SimSettings): string {
   const s = sanitizeSettings(settings);
-  if (method === "installment") return `Cicilan ${s.installment.months} bulan, bunga ${s.installment.ratePct}%`;
-  if (method === "paylater") return `Paylater, biaya ${s.paylater.feePct}%`;
+  if (method === "installment") return `Cicilan ${s.installment.months} bulan, bunga ${formatPct(s.installment.ratePct, 1)}/bulan`;
+  if (method === "paylater") return `Paylater, biaya ${formatPct(s.paylater.feePct, 1)}`;
   return methodMeta.cash.label;
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { animate, useInView, useReducedMotion } from "framer-motion";
-import { forwardRef, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ComponentProps, type ReactNode } from "react";
 import {
   Bike,
   Camera,
@@ -12,6 +12,8 @@ import {
   Gamepad2,
   GraduationCap,
   Laptop,
+  Minus,
+  Plus,
   Shirt,
   Smartphone,
   SprayCan,
@@ -19,7 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { CategoryId, Product } from "@/lib/types";
-import { formatDate, formatIDR } from "@/lib/finance/format";
+import { formatDate, formatIDR, formatPct } from "@/lib/finance/format";
 import { priceTypeLabel } from "@/lib/data/catalog";
 
 import { cx } from "@/lib/cx";
@@ -240,6 +242,76 @@ export function CountUp({
 
 export const inputClass =
   "h-11 w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-ink focus-visible:outline-2 focus-visible:outline-orange";
+
+/**
+ * Percentage slider with an orange track, the chosen value in large type, and −/+ buttons for one
+ * step at a time (handy on small screens). Values move only in `step` increments.
+ */
+export function PercentSlider({
+  id,
+  label,
+  unit,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  className,
+}: {
+  id: string;
+  label: string;
+  /** Shown after the value, e.g. "per bulan". */
+  unit?: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+  className?: string;
+}) {
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const text = `${formatPct(value, 1)}${unit ? ` ${unit}` : ""}`;
+  const stepButton = "grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line-strong bg-surface text-ink transition-colors hover:border-ink disabled:opacity-35";
+  return (
+    <div className={className}>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="min-w-0">
+          <span className="block text-[13px] font-semibold">{label}</span>
+          {unit ? <span className="block text-[12px] text-muted">{unit}</span> : null}
+        </label>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" className={stepButton} onClick={() => set(value - step)} disabled={value <= min} aria-label={`Kurangi ${label.toLowerCase()} ${formatPct(step, 1)}`}>
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <output htmlFor={id} aria-live="polite" className="num min-w-[4.5rem] text-center text-[1.5rem] font-medium leading-none tracking-[-0.03em] text-orange-deep">
+            {formatPct(value, 1)}
+          </output>
+          <button type="button" className={stepButton} onClick={() => set(value + step)} disabled={value >= max} aria-label={`Tambah ${label.toLowerCase()} ${formatPct(step, 1)}`}>
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => set(Number(e.target.value))}
+        aria-valuetext={text}
+        className="range mt-1"
+        style={{ "--fill": `${fill}%` } as CSSProperties}
+      />
+      <div className="num -mt-1 flex justify-between text-[11.5px] text-muted" aria-hidden>
+        <span>{formatPct(min, 1)}</span>
+        <span>{formatPct((min + max) / 2, 1)}</span>
+        <span>{formatPct(max, 1)}</span>
+      </div>
+    </div>
+  );
+}
 
 export function Segmented<T extends string | number>({
   options,

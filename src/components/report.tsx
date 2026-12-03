@@ -7,7 +7,7 @@ import { Download, RotateCcw } from "lucide-react";
 import { cartTotals, resetSimulation, useCart, useHydrated, useSim, type CheckoutSnapshot } from "@/lib/store";
 import type { CartItem } from "@/lib/cart";
 import { evaluation, lessons, type ReportInput } from "@/lib/copy";
-import { computeAll, methodLabel as labelFor, methods, paylaterDueDate, type AllScenarios } from "@/lib/finance/scenarios";
+import { DISCLAIMER, computeAll, methodLabel as labelFor, methods, paylaterDueDate, type AllScenarios } from "@/lib/finance/scenarios";
 import type { ScenarioResult } from "@/lib/finance/calc";
 import { formatDate, formatIDR, formatNumber, monthLabel } from "@/lib/finance/format";
 import { downloadNodeAsPng } from "@/lib/download";
@@ -121,7 +121,9 @@ function Report({ snap }: { snap: CheckoutSnapshot }) {
                 </motion.li>
               ))}
             </ul>
-            <p className="mt-6 text-[13px] text-muted">Hasil ini dari simulasi. Bunga dan biaya adalah asumsi, bukan tarif penyedia mana pun.</p>
+            <p className="mt-6 text-[13px] text-muted">
+              {DISCLAIMER} Bunga dan biaya adalah asumsi yang kamu pilih, bukan tarif penyedia mana pun.
+            </p>
           </div>
           <figure className="lg:col-span-4">
             <RealityCalendar billMonths={result.schedule.filter((r) => r.month >= 1 && r.month <= 12).length} className="h-auto w-full" />
@@ -265,10 +267,10 @@ function MethodComparison({ all, snap }: { all: AllScenarios; snap: CheckoutSnap
         {diff > 0 ? (
           <>
             Dengan cara bayar pilihanmu, kamu membayar <span className="num font-semibold text-danger">{formatIDR(diff)}</span> lebih banyak
-            dibanding bayar langsung.
+            dibanding bayar tunai.
           </>
         ) : (
-          "Cara bayar pilihanmu tidak menambah biaya dibanding bayar langsung."
+          "Cara bayar pilihanmu tidak menambah biaya dibanding bayar tunai."
         )}
       </p>
       <p className="mt-2 text-[12.5px] text-muted">Abu-abu: harga barang. Oranye: bunga atau biaya simulasi.</p>

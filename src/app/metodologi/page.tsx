@@ -39,11 +39,13 @@ export default function MethodologyPage() {
             menunjukkan tanggal yang disebut sumbernya.
           </p>
           <p id="rumus">
-            <strong>Rumus simulasi pembayaran.</strong> Cicilan memakai bunga flat: total bunga = harga barang × bunga per bulan ×
-            jumlah bulan, lalu cicilan per bulan = (harga barang + total bunga) ÷ jumlah bulan. Tenor 3, 6, atau 12 bulan; bunga
-            0%, 1%, atau 2% per bulan. Paylater menjadi satu tagihan sebesar total belanja ditambah biaya 0%, 3%, atau 5%, jatuh
-            tempo 30 hari kemudian. Angka dibulatkan ke rupiah; selisih pembulatan masuk ke pembayaran terakhir. Bunga dan biaya
-            ini asumsi simulasi, bukan tarif bank, paylater, atau penyedia mana pun.
+            <strong>Rumus simulasi pembayaran.</strong> Cicilan memakai bunga flat: total bunga = harga produk × (bunga bulanan ÷ 100)
+            × tenor, total pembayaran = harga produk + total bunga, dan cicilan per bulan = total pembayaran ÷ tenor. Tenor 3, 6,
+            atau 12 bulan; bunga diatur sendiri dengan slider 0% sampai 5% per bulan (kelipatan 0,5%, awal 1%). Paylater: biaya =
+            harga produk × (persentase biaya ÷ 100) dan total tagihan = harga produk + biaya, dengan slider 0% sampai 10% per
+            transaksi (kelipatan 0,5%, awal 2%), jatuh tempo 30 hari kemudian. Hitungan memakai angka utuh dan baru dibulatkan
+            ke rupiah di akhir; selisih pembulatan cicilan masuk ke pembayaran terakhir. Semua persentase adalah asumsi untuk
+            simulasi edukasi, bukan bunga atau tarif resmi penyedia Paylater maupun lembaga keuangan.
           </p>
           <p>
             Foto produk: {withImage} dari {products.length} produk memakai foto dari situs resmi merek atau peritel yang
